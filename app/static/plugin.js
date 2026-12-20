@@ -567,23 +567,27 @@
                                 }
                                 Lampa.Select.show({
                                     title: 'Озвучка серії',
-                                    items: epVoices.map(function (v) {
+                                    items: epVoices.map(function (v, vIdx) {
                                         return {
                                             title: v.name + (hasSubtitles(v) ? ' · SUB' : ''),
-                                            url: v.url,
-                                            subtitles: v.subtitles
+                                            index: vIdx
                                         };
                                     }),
                                     onSelect: function (chosen) {
+                                        var chosenVoice = epVoices[chosen.index];
+                                        if (!chosenVoice || !chosenVoice.url) {
+                                            Lampa.Noty.show('Порожнє посилання на відео');
+                                            Lampa.Controller.toggle('content');
+                                            return;
+                                        }
                                         var chosenPlay = {
                                             title: playlist[epIdx].title,
-                                            url: chosen.url,
+                                            url: chosenVoice.url,
                                             timeline: getTimelineData(epHash)
                                         };
-                                        var chosenSubs = formatPlayerSubtitles(chosen.subtitles);
+                                        var chosenSubs = formatPlayerSubtitles(chosenVoice.subtitles);
                                         if (chosenSubs) chosenPlay.subtitles = chosenSubs;
                                         Lampa.Player.play(chosenPlay);
-                                        Lampa.Controller.toggle('content');
                                     },
                                     onBack: function () {
                                         Lampa.Controller.toggle('content');
