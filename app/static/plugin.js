@@ -1,0 +1,797 @@
+(function () {
+    'use strict';
+
+    if (window.ua_local_plugin) return;
+    window.ua_local_plugin = true;
+
+    // Replaced dynamically by FastAPI when serving GET /plugin.js
+    var API_URL = '__API_URL__';
+    var PLUGIN_TITLE = '__PLUGIN_TITLE__';
+    var STORAGE_WATCHED_KEY = 'ua_local_watched_v1';
+    var STORAGE_LAST_KEY = 'ua_local_last_v1';
+
+    function injectStyles() {
+        if (document.getElementById('ua-local-styles')) return;
+
+        var style = document.createElement('style');
+        style.id = 'ua-local-styles';
+        style.textContent = [
+            '.ua-local-page { position: relative; padding: 1.8em 2.4em 4em; color: #fff; }',
+            '.ua-local-backdrop { position: absolute; top: 0; left: 0; right: 0; height: 24em; overflow: hidden; pointer-events: none; z-index: 0; }',
+            '.ua-local-backdrop-img { position: absolute; inset: 0; background-size: cover; background-position: center 25%; filter: blur(22px) brightness(0.38); transform: scale(1.08); }',
+            '.ua-local-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(16,18,22,0.25) 0%, rgba(16,18,22,0.85) 65%, rgba(16,18,22,1) 100%); }',
+            '.ua-local-inner { position: relative; z-index: 1; }',
+
+            /* Header */
+            '.ua-local-hero { display: flex; align-items: flex-start; gap: 1.6em; margin-bottom: 1.6em; }',
+            '.ua-local-poster { width: 8.6em; height: 12.8em; border-radius: 0.6em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); box-shadow: 0 10px 28px rgba(0,0,0,0.45); }',
+            '.ua-local-hero-info { flex: 1; min-width: 0; padding-top: 0.2em; }',
+            '.ua-local-title { font-size: 2.1em; font-weight: 700; line-height: 1.15; margin-bottom: 0.35em; }',
+            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55em; font-size: 1em; color: rgba(255,255,255,0.75); margin-bottom: 0.7em; }',
+            '.ua-local-meta-dot { opacity: 0.5; }',
+            '.ua-local-quality-badge { display: inline-block; padding: 0.12em 0.55em; border: 1px solid rgba(255,255,255,0.45); border-radius: 0.35em; font-size: 0.85em; font-weight: 600; color: #fff; background: rgba(255,255,255,0.08); }',
+            '.ua-local-overview { font-size: 0.98em; line-height: 1.45; color: rgba(255,255,255,0.72); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 62em; }',
+
+            /* Controls row */
+            '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8em; margin-bottom: 1.4em; }',
+            '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.62em 1.25em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 1em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
+            '.ua-local-pill-btn.focus { background: #fff; color: #111; transform: scale(1.03); }',
+
+            /* Seasons row */
+            '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.65em; margin-bottom: 1.4em; }',
+            '.ua-local-season-btn { padding: 0.5em 1.1em; border-radius: 2em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.95em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
+            '.ua-local-season-btn.is-active { background: rgba(255,255,255,0.26); color: #fff; }',
+            '.ua-local-season-btn.focus { background: #fff; color: #111; transform: scale(1.04); }',
+
+            /* Movie preview card */
+            '.ua-local-movie-wrap { max-width: 28em; }',
+            '.ua-local-movie-card { cursor: pointer; }',
+            '.ua-local-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 0.65em; overflow: hidden; background: rgba(255,255,255,0.08); background-size: cover; background-position: center; border: 3px solid transparent; transition: border-color 0.15s, transform 0.15s; box-sizing: border-box; }',
+            '.ua-local-thumb::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.12) 55%, rgba(0,0,0,0.25) 100%); }',
+            '.ua-local-movie-card.focus .ua-local-thumb, .ua-local-ep-card.focus .ua-local-thumb { border-color: #fff; transform: scale(1.02); }',
+            '.ua-local-play-circle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 3.4em; height: 3.4em; border-radius: 50%; background: rgba(0,0,0,0.62); border: 2px solid rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 1.15em; color: #fff; padding-left: 0.15em; }',
+            '.ua-local-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.22); }',
+            '.ua-local-progress-fill { height: 100%; background: #fff; }',
+            '.ua-local-card-title { margin-top: 0.6em; font-size: 1.05em; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+            '.ua-local-card-sub { margin-top: 0.22em; font-size: 0.85em; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+
+            /* Episodes 4-column grid */
+            '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.15em; }',
+            '.ua-local-ep-card { cursor: pointer; min-width: 0; }',
+            '.ua-local-ep-num { position: absolute; left: 0.45em; bottom: 0.25em; font-size: 2.1em; font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.85); z-index: 1; }',
+            '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; width: 1.7em; height: 1.7em; border-radius: 50%; background: rgba(255,255,255,0.92); color: #111; font-size: 0.85em; font-weight: 800; display: flex; align-items: center; justify-content: center; z-index: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }',
+
+            /* Status / Empty / Error */
+            '.ua-local-status { padding: 2em 0; font-size: 1.15em; color: rgba(255,255,255,0.78); }'
+        ].join('\n');
+
+        document.head.appendChild(style);
+    }
+
+    function getWatchedMap() {
+        var data = Lampa.Storage.get(STORAGE_WATCHED_KEY, {});
+        return data && typeof data === 'object' ? data : {};
+    }
+
+    function getShowKey(movie) {
+        if (!movie) return 'unknown';
+        return String(movie.id || movie.title || movie.name || 'unknown');
+    }
+
+    function getEpisodeWatchKey(movie, seasonName, episodeName) {
+        return getShowKey(movie) + '::' + (seasonName || '') + '::' + (episodeName || '');
+    }
+
+    function buildTimelineHash(movie, seasonName, episodeName) {
+        var raw = getShowKey(movie) + '::' + (seasonName || '') + '::' + (episodeName || '');
+        if (Lampa.Utils && typeof Lampa.Utils.hash === 'function') {
+            return Lampa.Utils.hash(raw);
+        }
+        return raw;
+    }
+
+    function getTimelineData(hash) {
+        if (Lampa.Timeline && typeof Lampa.Timeline.view === 'function') {
+            return Lampa.Timeline.view(hash);
+        }
+        return { hash: hash, percent: 0, time: 0, duration: 0 };
+    }
+
+    function getWatchProgress(key, timelineHash) {
+        if (timelineHash) {
+            var tl = getTimelineData(timelineHash);
+            if (tl && typeof tl.percent === 'number' && tl.percent > 0) {
+                return Math.min(100, Math.max(0, Math.round(tl.percent)));
+            }
+        }
+        var map = getWatchedMap();
+        var entry = map[key];
+        if (!entry) return 0;
+        if (typeof entry === 'object' && typeof entry.progress === 'number') return entry.progress;
+        return 0;
+    }
+
+    function isWatched(key) {
+        return getWatchProgress(key) > 0;
+    }
+
+    function markWatched(key, progress) {
+        var map = getWatchedMap();
+        map[key] = {
+            ts: Date.now(),
+            progress: typeof progress === 'number' ? progress : 100
+        };
+        Lampa.Storage.set(STORAGE_WATCHED_KEY, map);
+    }
+
+    function getLastState(movie) {
+        var all = Lampa.Storage.get(STORAGE_LAST_KEY, {});
+        if (!all || typeof all !== 'object') return null;
+        return all[getShowKey(movie)] || null;
+    }
+
+    function saveLastState(movie, voiceName, seasonName) {
+        var all = Lampa.Storage.get(STORAGE_LAST_KEY, {});
+        if (!all || typeof all !== 'object') all = {};
+        all[getShowKey(movie)] = {
+            voiceName: voiceName || '',
+            seasonName: seasonName || '',
+            ts: Date.now()
+        };
+        Lampa.Storage.set(STORAGE_LAST_KEY, all);
+    }
+
+    function resolveMediaType(movie) {
+        if (!movie) return 'movie';
+        if (movie.first_air_date || movie.number_of_seasons || movie.name) {
+            return 'tv';
+        }
+        return 'movie';
+    }
+
+    function resolveMovieTitle(movie) {
+        if (!movie) return '';
+        return movie.title || movie.name || movie.original_title || movie.original_name || '';
+    }
+
+    function resolveOriginalTitle(movie) {
+        if (!movie) return '';
+        return movie.original_title || movie.original_name || '';
+    }
+
+    function resolveMovieYear(movie) {
+        if (!movie) return '';
+        var dateStr = movie.release_date || movie.first_air_date || '';
+        return dateStr ? String(dateStr).slice(0, 4) : '';
+    }
+
+    function resolveImageUrl(path, size) {
+        if (!path) return '';
+        if (/^https?:\/\//i.test(path)) return path;
+        if (Lampa.Api && typeof Lampa.Api.img === 'function') {
+            return Lampa.Api.img(path, size || 'w500');
+        }
+        return 'https://image.tmdb.org/t/p/' + (size || 'w500') + path;
+    }
+
+    function mapSourceLabel(tag) {
+        var lower = String(tag || '').toLowerCase();
+        if (lower === 'uafilms') return 'UAFilms';
+        if (lower === 'uaflix') return 'UAFlix';
+        if (lower === 'uaserials') return 'UASerials';
+        if (lower === 'eneyida') return 'Eneyida';
+        if (lower === 'uakino') return 'UAKino';
+        return tag || 'UA Local';
+    }
+
+    function extractQualityAndRelease(text) {
+        var str = String(text || '');
+        var qMatch = str.match(/(2160p|4K|1080p|720p|480p)/i);
+        var quality = qMatch ? qMatch[1].toUpperCase().replace('P', 'p') : '1080p';
+
+        var rMatch = str.match(/(BDRemux|BDRip|WEB-DL|WEBRip|HDRip|DVDRip|TS)/i);
+        var releaseType = rMatch ? rMatch[1] : 'BDRip';
+
+        return {
+            quality: quality,
+            releaseType: releaseType
+        };
+    }
+
+    function parseVoiceMeta(voice) {
+        var rawName = (voice && voice.name) ? String(voice.name) : 'Українська озвучка';
+        var tagMatch = rawName.match(/^\[([^\]]+)\]\s*(.*)$/);
+        var source = tagMatch ? mapSourceLabel(tagMatch[1]) : 'UA Local';
+        var cleanVoice = tagMatch ? (tagMatch[2] || 'Озвучка') : rawName;
+
+        var sampleUrl = '';
+        if (voice && voice.url) {
+            sampleUrl = voice.url;
+        } else if (voice && voice.seasons && voice.seasons[0] && voice.seasons[0].episodes && voice.seasons[0].episodes[0]) {
+            sampleUrl = voice.seasons[0].episodes[0].url || '';
+        }
+
+        var info = extractQualityAndRelease(rawName + ' ' + sampleUrl);
+        return {
+            source: source,
+            voiceName: cleanVoice,
+            quality: info.quality,
+            releaseType: info.releaseType
+        };
+    }
+
+    function cleanSeasonLabel(name) {
+        return String(name || '').replace(/\s*\(?\d{4}-\d{2}-\d{2}\)?/g, '').trim();
+    }
+
+    function extractEpisodeNumber(epName, fallbackIndex) {
+        var match = String(epName || '').match(/(\d+)/);
+        return match ? match[1] : String(fallbackIndex + 1);
+    }
+
+    function hasSubtitles(item) {
+        return Boolean(item && item.subtitles && item.subtitles.length);
+    }
+
+    function formatPlayerSubtitles(subs) {
+        if (!subs || !subs.length) return undefined;
+        return subs.map(function (s) {
+            return {
+                label: s.label || 'Субтитри',
+                url: s.url
+            };
+        });
+    }
+
+    function UaLocalComponent(object) {
+        var network = new Lampa.Reguest();
+        var scroll = new Lampa.Scroll({ mask: true, over: true });
+        var pageEl = $('<div class="ua-local-page"></div>');
+        var backdropEl = $('<div class="ua-local-backdrop"><div class="ua-local-backdrop-img"></div></div>');
+        var innerEl = $('<div class="ua-local-inner"></div>');
+        var heroEl = $('<div class="ua-local-hero"></div>');
+        var controlsEl = $('<div class="ua-local-controls"></div>');
+        var bodyEl = $('<div></div>');
+
+        var lastFocused = null;
+        var currentData = null;
+        var selectedVoiceIdx = 0;
+        var selectedSeasonIdx = 0;
+
+        var movie = object.movie || {};
+        var mediaType = resolveMediaType(movie);
+        var movieTitle = resolveMovieTitle(movie);
+        var originalTitle = resolveOriginalTitle(movie);
+        var movieYear = resolveMovieYear(movie);
+        var posterUrl = resolveImageUrl(movie.poster_path, 'w342') || movie.img || '';
+        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w1280') || posterUrl;
+        var runtimeMinutes = (movie.episode_run_time && movie.episode_run_time[0]) || movie.runtime || 0;
+
+        function updateControllerCollection(focusTarget) {
+            if (typeof scroll.height === 'function') scroll.height();
+            Lampa.Controller.collectionSet(scroll.render());
+            var target = focusTarget || lastFocused || scroll.render().find('.selector').first()[0] || false;
+            Lampa.Controller.collectionFocus(target, scroll.render());
+        }
+
+        function bindSelectorEvents(el, onActivate) {
+            el.on('hover:focus', function () {
+                lastFocused = el[0];
+                scroll.update(el, true);
+            });
+            el.on('hover:enter click', function () {
+                onActivate();
+            });
+        }
+
+        function renderHero() {
+            heroEl.empty();
+
+            if (backdropUrl) {
+                backdropEl.find('.ua-local-backdrop-img').css('background-image', 'url("' + backdropUrl + '")');
+            }
+
+            if (posterUrl) {
+                var posterImg = $('<img class="ua-local-poster" alt="">').attr('src', posterUrl);
+                heroEl.append(posterImg);
+            }
+
+            var infoEl = $('<div class="ua-local-hero-info"></div>');
+            var titleEl = $('<div class="ua-local-title"></div>').text(movieTitle);
+            infoEl.append(titleEl);
+
+            var metaEl = $('<div class="ua-local-meta"></div>');
+            var metaParts = [];
+            if (originalTitle && originalTitle !== movieTitle) metaParts.push(originalTitle);
+            if (movieYear) metaParts.push(movieYear);
+
+            var activeVoice = (currentData && currentData.voices && currentData.voices[selectedVoiceIdx]) || null;
+            var metaInfo = activeVoice ? parseVoiceMeta(activeVoice) : null;
+            if (metaInfo) {
+                metaParts.push(metaInfo.source);
+            }
+
+            metaParts.forEach(function (part, idx) {
+                if (idx > 0) metaEl.append('<span class="ua-local-meta-dot">·</span>');
+                metaEl.append($('<span></span>').text(part));
+            });
+
+            if (metaInfo) {
+                metaEl.append(
+                    $('<span class="ua-local-quality-badge"></span>').text('HD ' + metaInfo.quality)
+                );
+                if (hasSubtitles(activeVoice)) {
+                    metaEl.append($('<span class="ua-local-quality-badge"></span>').text('SUB'));
+                }
+            }
+
+            infoEl.append(metaEl);
+
+            if (movie.overview) {
+                infoEl.append($('<div class="ua-local-overview"></div>').text(movie.overview));
+            }
+
+            heroEl.append(infoEl);
+        }
+
+        function openSourceDrawer() {
+            if (!currentData || !currentData.voices || !currentData.voices.length) return;
+
+            var items = currentData.voices.map(function (voice, idx) {
+                var meta = parseVoiceMeta(voice);
+                return {
+                    title:
+                        meta.source +
+                        ' · ' +
+                        meta.quality +
+                        ' · ' +
+                        meta.releaseType +
+                        (hasSubtitles(voice) ? ' · SUB' : ''),
+                    subtitle: movieTitle + (meta.voiceName ? ' — ' + meta.voiceName : ''),
+                    selected: idx === selectedVoiceIdx,
+                    index: idx
+                };
+            });
+
+            Lampa.Select.show({
+                title: 'Джерело',
+                items: items,
+                onSelect: function (item) {
+                    selectedVoiceIdx = item.index;
+                    selectedSeasonIdx = 0;
+                    lastFocused = null;
+                    renderContent();
+                    Lampa.Controller.toggle('content');
+                },
+                onBack: function () {
+                    Lampa.Controller.toggle('content');
+                }
+            });
+        }
+
+        function openSeasonDrawer() {
+            if (!currentData || !currentData.voices || !currentData.voices.length) return;
+            var activeVoice = currentData.voices[selectedVoiceIdx] || currentData.voices[0];
+            var seasons = activeVoice.seasons || [];
+            if (!seasons.length) return;
+
+            var items = seasons.map(function (season, idx) {
+                return {
+                    title: cleanSeasonLabel(season.name),
+                    subtitle: (season.episodes ? season.episodes.length + ' сер.' : ''),
+                    selected: idx === selectedSeasonIdx,
+                    index: idx
+                };
+            });
+
+            Lampa.Select.show({
+                title: 'Сезон',
+                items: items,
+                onSelect: function (item) {
+                    selectedSeasonIdx = item.index;
+                    lastFocused = null;
+                    renderContent();
+                    Lampa.Controller.toggle('content');
+                },
+                onBack: function () {
+                    Lampa.Controller.toggle('content');
+                }
+            });
+        }
+
+        function renderControls(activeVoice) {
+            controlsEl.empty();
+            var meta = parseVoiceMeta(activeVoice);
+            var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
+                'Джерело: ' + meta.source + ' · ' + meta.quality
+            );
+            bindSelectorEvents(sourceBtn, openSourceDrawer);
+            controlsEl.append(sourceBtn);
+        }
+
+        function renderMovieView(activeVoice) {
+            var meta = parseVoiceMeta(activeVoice);
+            var watchKey = getEpisodeWatchKey(movie, 'movie', activeVoice.name);
+            var tlHash = buildTimelineHash(movie, 'movie', movieTitle);
+            var progress = getWatchProgress(watchKey, tlHash);
+
+            var wrap = $('<div class="ua-local-movie-wrap"></div>');
+            var card = $('<div class="ua-local-movie-card selector"></div>');
+            var thumb = $('<div class="ua-local-thumb"></div>');
+            if (backdropUrl) {
+                thumb.css('background-image', 'url("' + backdropUrl + '")');
+            }
+            thumb.append('<div class="ua-local-play-circle">▶</div>');
+
+            if (progress > 0) {
+                thumb.append(
+                    '<div class="ua-local-progress"><div class="ua-local-progress-fill" style="width:' +
+                        progress +
+                        '%"></div></div>'
+                );
+            }
+
+            card.append(thumb);
+            card.append($('<div class="ua-local-card-title"></div>').text(movieTitle));
+            card.append(
+                $('<div class="ua-local-card-sub"></div>').text(
+                    meta.source + ' · ' + meta.quality + (hasSubtitles(activeVoice) ? ' · SUB' : '')
+                )
+            );
+
+            bindSelectorEvents(card, function () {
+                markWatched(watchKey, progress);
+                var playPayload = {
+                    title: movieTitle,
+                    url: activeVoice.url,
+                    timeline: getTimelineData(tlHash)
+                };
+                var subs = formatPlayerSubtitles(activeVoice.subtitles);
+                if (subs) playPayload.subtitles = subs;
+                Lampa.Player.play(playPayload);
+            });
+
+            wrap.append(card);
+            bodyEl.append(wrap);
+        }
+
+        function renderTvView(activeVoice) {
+            var meta = parseVoiceMeta(activeVoice);
+            var seasons = activeVoice.seasons || [];
+            var activeSeason = seasons[selectedSeasonIdx] || seasons[0];
+
+            if (seasons.length) {
+                var seasonsRow = $('<div class="ua-local-seasons"></div>');
+                seasons.forEach(function (season, sIdx) {
+                    var sBtn = $('<div class="ua-local-season-btn selector"></div>').text(
+                        cleanSeasonLabel(season.name)
+                    );
+                    if (sIdx === selectedSeasonIdx) sBtn.addClass('is-active');
+
+                    bindSelectorEvents(sBtn, function () {
+                        selectedSeasonIdx = sIdx;
+                        lastFocused = null;
+                        saveLastState(movie, activeVoice.name, season.name);
+                        renderContent();
+                    });
+
+                    seasonsRow.append(sBtn);
+                });
+                bodyEl.append(seasonsRow);
+            }
+
+            var episodes = (activeSeason && activeSeason.episodes) ? activeSeason.episodes : [];
+            if (!episodes.length) {
+                bodyEl.append('<div class="ua-local-status">У цьому сезоні серій не знайдено.</div>');
+                return;
+            }
+
+            var playlist = episodes.map(function (ep) {
+                var epHash = buildTimelineHash(movie, activeSeason.name, ep.name);
+                var item = {
+                    title: movieTitle + ' — ' + activeSeason.name + ' — ' + ep.name,
+                    url: ep.url,
+                    timeline: getTimelineData(epHash)
+                };
+                var subs = formatPlayerSubtitles(ep.subtitles);
+                if (subs) item.subtitles = subs;
+                return item;
+            });
+
+            var grid = $('<div class="ua-local-grid"></div>');
+            episodes.forEach(function (ep, epIdx) {
+                var watchKey = getEpisodeWatchKey(movie, activeSeason.name, ep.name);
+                var epHash = buildTimelineHash(movie, activeSeason.name, ep.name);
+                var progress = getWatchProgress(watchKey, epHash);
+                var watched = progress >= 85;
+                var epNum = extractEpisodeNumber(ep.name, epIdx);
+
+                var card = $('<div class="ua-local-ep-card selector"></div>');
+                var thumb = $('<div class="ua-local-thumb"></div>');
+                var epThumbUrl = ep.image || backdropUrl;
+                if (epThumbUrl) {
+                    thumb.css('background-image', 'url("' + epThumbUrl + '")');
+                }
+
+                thumb.append($('<div class="ua-local-ep-num"></div>').text(epNum));
+                if (watched) {
+                    thumb.append('<div class="ua-local-ep-watched">✓</div>');
+                }
+                if (progress > 0) {
+                    thumb.append(
+                        '<div class="ua-local-progress"><div class="ua-local-progress-fill" style="width:' +
+                            progress +
+                            '%"></div></div>'
+                    );
+                }
+
+                var epRuntime = ep.runtime || runtimeMinutes;
+                var subParts = [cleanSeasonLabel(activeSeason.name), meta.voiceName];
+                if (epRuntime) subParts.push(epRuntime + ' хв');
+
+                card.append(thumb);
+                card.append($('<div class="ua-local-card-title"></div>').text(ep.name));
+                card.append($('<div class="ua-local-card-sub"></div>').text(subParts.join(' · ')));
+
+                bindSelectorEvents(card, function () {
+                    markWatched(watchKey, progress);
+                    saveLastState(movie, activeVoice.name, activeSeason.name);
+
+                    if (String(ep.url || '').indexOf('uafilms://tv/') === 0) {
+                        var parts = String(ep.url).replace('uafilms://tv/', '').split('/');
+                        var resolveUrl =
+                            API_URL +
+                            '/resolve/tv?media_id=' + encodeURIComponent(parts[0]) +
+                            '&season=' + encodeURIComponent(parts[1]) +
+                            '&episode=' + encodeURIComponent(parts[2]);
+
+                        Lampa.Noty.show('Завантаження джерел серії...');
+                        network.silent(
+                            resolveUrl,
+                            function (res) {
+                                var epVoices = (res && res.voices) ? res.voices : [];
+                                if (!epVoices.length) {
+                                    Lampa.Noty.show('Джерела для цієї серії не знайдено');
+                                    return;
+                                }
+                                if (epVoices.length === 1) {
+                                    var singlePlay = {
+                                        title: playlist[epIdx].title,
+                                        url: epVoices[0].url,
+                                        timeline: getTimelineData(epHash)
+                                    };
+                                    var singleSubs = formatPlayerSubtitles(epVoices[0].subtitles);
+                                    if (singleSubs) singlePlay.subtitles = singleSubs;
+                                    Lampa.Player.play(singlePlay);
+                                    return;
+                                }
+                                Lampa.Select.show({
+                                    title: 'Озвучка серії',
+                                    items: epVoices.map(function (v) {
+                                        return {
+                                            title: v.name + (hasSubtitles(v) ? ' · SUB' : ''),
+                                            url: v.url,
+                                            subtitles: v.subtitles
+                                        };
+                                    }),
+                                    onSelect: function (chosen) {
+                                        var chosenPlay = {
+                                            title: playlist[epIdx].title,
+                                            url: chosen.url,
+                                            timeline: getTimelineData(epHash)
+                                        };
+                                        var chosenSubs = formatPlayerSubtitles(chosen.subtitles);
+                                        if (chosenSubs) chosenPlay.subtitles = chosenSubs;
+                                        Lampa.Player.play(chosenPlay);
+                                        Lampa.Controller.toggle('content');
+                                    },
+                                    onBack: function () {
+                                        Lampa.Controller.toggle('content');
+                                    }
+                                });
+                            },
+                            function () {
+                                Lampa.Noty.show('Помилка отримання потоку серії');
+                            }
+                        );
+                        return;
+                    }
+
+                    Lampa.Player.play(playlist[epIdx]);
+                    Lampa.Player.playlist(playlist);
+                });
+
+                grid.append(card);
+            });
+
+            bodyEl.append(grid);
+        }
+
+        function renderContent() {
+            renderHero();
+            controlsEl.empty();
+            bodyEl.empty();
+
+            if (!currentData || !currentData.voices || !currentData.voices.length) {
+                var emptyEl = $('<div class="ua-local-status">На жаль, українські джерела не знайдено.</div>');
+                var retryBtn = $('<div class="ua-local-pill-btn selector">Спробувати ще раз</div>');
+                bindSelectorEvents(retryBtn, loadData);
+                bodyEl.append(emptyEl, retryBtn);
+                updateControllerCollection(retryBtn[0]);
+                return;
+            }
+
+            var activeVoice = currentData.voices[selectedVoiceIdx] || currentData.voices[0];
+            renderControls(activeVoice);
+
+            if (currentData.type === 'tv') {
+                renderTvView(activeVoice);
+            } else {
+                renderMovieView(activeVoice);
+            }
+
+            updateControllerCollection();
+        }
+
+        function loadData() {
+            renderHero();
+            controlsEl.empty();
+            bodyEl.html('<div class="ua-local-status">Пошук українських джерел...</div>');
+
+            var queryUrl =
+                API_URL +
+                '/search?title=' + encodeURIComponent(movieTitle) +
+                '&type=' + encodeURIComponent(mediaType) +
+                (movieYear ? '&year=' + encodeURIComponent(movieYear) : '') +
+                (movie.id ? '&tmdb_id=' + encodeURIComponent(movie.id) : '') +
+                (movie.imdb_id ? '&imdb_id=' + encodeURIComponent(movie.imdb_id) : '');
+
+            network.silent(
+                queryUrl,
+                function (response) {
+                    currentData = response;
+                    selectedVoiceIdx = 0;
+                    selectedSeasonIdx = 0;
+
+                    if (response && response.type === 'tv' && response.voices && response.voices.length) {
+                        var saved = getLastState(movie);
+                        if (saved) {
+                            if (saved.voiceName) {
+                                var vIdx = response.voices.findIndex(function (v) {
+                                    return v.name === saved.voiceName;
+                                });
+                                if (vIdx >= 0) selectedVoiceIdx = vIdx;
+                            }
+                            var chosenVoice = response.voices[selectedVoiceIdx] || response.voices[0];
+                            if (saved.seasonName && chosenVoice && chosenVoice.seasons) {
+                                var targetSeason = cleanSeasonLabel(saved.seasonName);
+                                var sIdx = chosenVoice.seasons.findIndex(function (s) {
+                                    return cleanSeasonLabel(s.name) === targetSeason;
+                                });
+                                if (sIdx >= 0) selectedSeasonIdx = sIdx;
+                            }
+                        }
+                    }
+
+                    lastFocused = null;
+                    renderContent();
+                },
+                function () {
+                    controlsEl.empty();
+                    bodyEl.empty();
+                    var errEl = $('<div class="ua-local-status">Помилка з\'єднання з сервером пошуку.</div>');
+                    var retryBtn = $('<div class="ua-local-pill-btn selector">Повторити</div>');
+                    bindSelectorEvents(retryBtn, loadData);
+                    bodyEl.append(errEl, retryBtn);
+                    updateControllerCollection(retryBtn[0]);
+                }
+            );
+        }
+
+        this.create = function () {
+            injectStyles();
+
+            innerEl.append(heroEl, controlsEl, bodyEl);
+            pageEl.append(backdropEl, innerEl);
+            scroll.append(pageEl);
+
+            loadData();
+            return scroll.render();
+        };
+
+        this.start = function () {
+            if (currentData) {
+                renderContent();
+            }
+            Lampa.Controller.add('content', {
+                toggle: function () {
+                    updateControllerCollection();
+                },
+                left: function () {
+                    if (Navigator.canmove('left')) Navigator.move('left');
+                    else Lampa.Controller.toggle('menu');
+                },
+                right: function () {
+                    if (Navigator.canmove('right')) Navigator.move('right');
+                },
+                up: function () {
+                    if (Navigator.canmove('up')) Navigator.move('up');
+                    else Lampa.Controller.toggle('head');
+                },
+                down: function () {
+                    if (Navigator.canmove('down')) Navigator.move('down');
+                },
+                back: function () {
+                    Lampa.Activity.backward();
+                }
+            });
+
+            Lampa.Controller.toggle('content');
+        };
+
+        this.pause = function () {};
+        this.stop = function () {};
+
+        this.render = function () {
+            return scroll.render();
+        };
+
+        this.destroy = function () {
+            network.clear();
+            scroll.destroy();
+            pageEl.remove();
+        };
+    }
+
+    function attachMovieCardButton() {
+        Lampa.Listener.follow('full', function (e) {
+            if (e.type !== 'complite') return;
+
+            var render = e.object.activity.render();
+            if (render.find('.view--ua-local').length) return;
+
+            var btn = $(
+                '<div class="full-start__button selector view--ua-local">' +
+                    '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+                        '<path d="M8 5v14l11-7z"/>' +
+                    '</svg>' +
+                    '<span></span>' +
+                '</div>'
+            );
+            btn.find('span').text(PLUGIN_TITLE);
+
+            btn.on('hover:enter click', function () {
+                Lampa.Activity.push({
+                    url: '',
+                    title: PLUGIN_TITLE,
+                    component: 'ua_local',
+                    movie: e.data.movie,
+                    page: 1
+                });
+            });
+
+            var torrentBtn = render.find('.view--torrent');
+            if (torrentBtn.length) {
+                torrentBtn.after(btn);
+            } else {
+                var buttonsContainer = render.find('.full-start-new__buttons, .full-start__buttons').first();
+                if (buttonsContainer.length) {
+                    buttonsContainer.prepend(btn);
+                }
+            }
+        });
+    }
+
+    function startPlugin() {
+        Lampa.Component.add('ua_local', UaLocalComponent);
+        attachMovieCardButton();
+    }
+
+    if (window.appready) {
+        startPlugin();
+    } else {
+        Lampa.Listener.follow('app', function (e) {
+            if (e.type === 'ready') startPlugin();
+        });
+    }
+})();

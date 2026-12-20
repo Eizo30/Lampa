@@ -1,0 +1,332 @@
+import asyncio
+import base64
+import hashlib
+import json
+import logging
+from types import SimpleNamespace
+
+from bs4 import BeautifulSoup
+from cryptography.hazmat.primitives import padding as sym_padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from fastapi.testclient import TestClient
+
+from app.config import Settings, get_settings
+from app.main import _enrich_tv_voices_with_metadata, app, search_cache
+from app.models import Episode, Season, Subtitle, TvVoice
+from app.parsers.base import BaseParser
+from app.parsers.cdn import (
+    decode_tortuga,
+    normalize_ashdi_url,
+    parse_playerjs_movie_voices,
+    parse_playerjs_subtitles,
+    parse_playerjs_tv_voices,
+)
+from app.parsers.eneyida import EneyidaParser
+from app.parsers.uaflix import UaflixParser
+from app.parsers.uafilms import UafilmsParser
+from app.parsers.uakino import UakinoParser
+from app.parsers.uaserials import DEFAULT_UASERIALS_KEY, decrypt_uaserials_data_tag
+
+
+def _override_mock_settings() -> Settings:
+    return Settings(use_mock=True, cache_ttl_seconds=60)
+
+
+def test_health() -> None:
+    app.dependency_overrides[get_settings] = _override_mock_settings
+    client = TestClient(app)
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert data["mock"] is True
+    app.dependency_overrides.clear()
+
+
+def test_plugin_js_dynamic_api_url() -> None:
+    client = TestClient(app, base_url="http://192.168.1.50:8000")
+    resp = client.get("/plugin.js")
+    assert resp.status_code == 200
+    assert "application/javascript" in resp.headers["content-type"]
+    assert "__API_URL__" not in resp.text
+    assert "__PLUGIN_TITLE__" not in resp.text
+    assert "var API_URL = 'http://192.168.1.50:8000';" in resp.text
+    assert "var PLUGIN_TITLE = 'Дивитись UA';" in resp.text
+    assert "Lampa.Component.add('ua_local'" in resp.text
+
+
+def test_search_movie_mock() -> None:
+    app.dependency_overrides[get_settings] = _override_mock_settings
+    client = TestClient(app)
+    resp = client.get("/search", params={"title": "Дюна", "year": "2021", "type": "movie"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["type"] == "movie"
+    assert len(data["voices"]) >= 1
+    assert "name" in data["voices"][0]
+    assert data["voices"][0]["url"].startswith("https://")
+    app.dependency_overrides.clear()
+
+
+def test_search_tv_mock_and_cache() -> None:
+    app.dependency_overrides[get_settings] = _override_mock_settings
+    client = TestClient(app)
+    params = {"title": "Чорнобиль", "year": "2019", "type": "tv"}
+    resp1 = client.get("/search", params=params)
+    resp2 = client.get("/search", params=params)
+    assert resp1.status_code == 200
+    assert resp2.status_code == 200
+    data = resp1.json()
+    assert data["type"] == "tv"
+    assert len(data["voices"]) >= 1
+    assert len(data["voices"][0]["seasons"]) >= 1
+    assert len(data["voices"][0]["seasons"][0]["episodes"]) >= 1
+    assert resp1.json() == resp2.json()
+    app.dependency_overrides.clear()
+
+
+def test_uakino_playerjs_tv_parser() -> None:
+    parser = UakinoParser(Settings())
+    sample_html = """
+    <script>
+    var player = new Playerjs({
+        id: "player",
+        file: [{"title":"Сезон 1","folder":[{"title":"Серія 1","file":"https://cdn.example.com/s01e01.m3u8"}]}]
+    });
+    </script>
+    """
+    tv_voice = parser._parse_playerjs_tv_playlist(sample_html, "Озвучка Тест")
+    assert tv_voice is not None
+    assert tv_voice.name == "Озвучка Тест"
+    assert len(tv_voice.seasons) == 1
+    assert tv_voice.seasons[0].name == "Сезон 1"
+    assert tv_voice.seasons[0].episodes[0].url == "https://cdn.example.com/s01e01.m3u8"
+
+
+def test_settings_uakino_domain_default_and_alias(monkeypatch) -> None:
+    assert Settings(_env_file=None).uakino_domain == "https://uakino.best"
+    monkeypatch.setenv("UAKINO_BASE_URL", "https://uakino.best")
+    assert Settings(_env_file=None).uakino_domain == "https://uakino.best"
+
+
+def test_post_redirect_preserves_body_and_403_logs(caplog) -> None:
+    calls: list[tuple[str, str, dict | None]] = []
+
+    class FakeSession:
+        async def request(self, method, url, **kwargs):
+            calls.append((method, url, kwargs.get("data")))
+            if len(calls) == 1:
+                return SimpleNamespace(
+                    status_code=301,
+                    headers={"location": "https://uakino.best/index.php?do=search"},
+                    text="",
+                )
+            return SimpleNamespace(
+                status_code=403,
+                headers={"server": "cloudflare", "cf-mitigated": "challenge"},
+                text="Just a moment... " + ("x" * 400),
+            )
+
+    parser = UakinoParser(Settings(_env_file=None), client=FakeSession())
+    with caplog.at_level(logging.WARNING):
+        result = asyncio.run(
+            parser._request("POST", "https://uakino.me/index.php?do=search", data={"story": "Дюна"})
+        )
+
+    assert result is None
+    assert len(calls) == 2
+    assert calls[0] == ("POST", "https://uakino.me/index.php?do=search", {"story": "Дюна"})
+    assert calls[1] == ("POST", "https://uakino.best/index.php?do=search", {"story": "Дюна"})
+    assert "Blocked/Challenge HTTP 403" in caplog.text
+    assert "cf-mitigated" in caplog.text
+    assert "Just a moment..." in caplog.text
+
+
+def test_eneyida_playerjs_tv_3level_and_movie() -> None:
+    parser = EneyidaParser(Settings(_env_file=None))
+
+    movie_html = """
+    <script>
+    var player = new Playerjs({
+        id: "player",
+        file: "https://s30.hdvbua.pro/media1/hls/films/dune_part_two/index.m3u8",
+    });
+    </script>
+    """
+    movie_voices = parse_playerjs_movie_voices(movie_html, "Українська озвучка")
+    assert len(movie_voices) == 1
+    assert movie_voices[0].url == "https://s30.hdvbua.pro/media1/hls/films/dune_part_two/index.m3u8"
+
+    tv_html = """
+    <script>
+    var player = new Playerjs({
+        id: "player",
+        file: '[{"title":"1 сезон","folder":[{"title":"HDrezka Studio","folder":[{"title":"1 серія","file":"https://s30.hdvbua.pro/media3/s01e01/index.m3u8"}]}]}]',
+    });
+    </script>
+    """
+    tv_voices = parse_playerjs_tv_voices(tv_html, "Українська озвучка")
+    assert len(tv_voices) == 1
+    assert tv_voices[0].name == "HDrezka Studio"
+    assert len(tv_voices[0].seasons) == 1
+    assert tv_voices[0].seasons[0].name == "1 сезон"
+    assert tv_voices[0].seasons[0].episodes[0].name == "1 серія"
+    assert tv_voices[0].seasons[0].episodes[0].url == "https://s30.hdvbua.pro/media3/s01e01/index.m3u8"
+
+    # Voice -> Season -> Episode (Ashdi format)
+    ashdi_tv_html = """
+    <script>
+    var player = new Playerjs({
+        id: "player",
+        file: '[{"title":"багатоголосий закадровий","folder":[{"title":"Сезон 1","folder":[{"title":"Серія 1","file":"https://ashdi.vip/s01e01.m3u8"}]},{"title":"Сезон 2","folder":[{"title":"Серія 1","file":"https://ashdi.vip/s02e01.m3u8"}]}]}]'
+    });
+    </script>
+    """
+    ashdi_voices = parse_playerjs_tv_voices(ashdi_tv_html, "Ashdi")
+    assert len(ashdi_voices) == 1
+    assert ashdi_voices[0].name == "багатоголосий закадровий"
+    assert [s.name for s in ashdi_voices[0].seasons] == ["Сезон 1", "Сезон 2"]
+
+
+def test_ashdi_and_tortuga_cdn_helpers() -> None:
+    cleaned = normalize_ashdi_url("//cdn.0yql3tj.com/stream/index.m3u8?geoblock=ua&token=123")
+    assert cleaned == "https://cdn.oyql3tj.com/stream/index.m3u8?token=123"
+
+    plain = "https://tortuga.wtf/hls/test.m3u8"
+    key = 42
+    encrypted_bytes = bytes([key]) + bytes(
+        (b ^ ((key + idx * 7 + 13) % 256)) for idx, b in enumerate(plain.encode("utf-8"))
+    )
+    encoded = base64.b64encode(encrypted_bytes).decode("ascii")
+    assert decode_tortuga(encoded) == plain
+
+
+def test_uaserials_decrypt_data_tag() -> None:
+    payload_list = [{"tabName": "Дубляж", "url": "https://ashdi.vip/vod/12345"}]
+    raw_json = json.dumps(payload_list).encode("utf-8")
+    salt = b"\x01" * 8
+    iv = b"\x02" * 16
+    key = hashlib.pbkdf2_hmac("sha512", DEFAULT_UASERIALS_KEY.encode("utf-8"), salt, 999, dklen=32)
+
+    padder = sym_padding.PKCS7(128).padder()
+    padded = padder.update(raw_json) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    ciphertext = encryptor.update(padded) + encryptor.finalize()
+
+    tag = json.dumps({
+        "salt": salt.hex(),
+        "iv": iv.hex(),
+        "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+    })
+    assert decrypt_uaserials_data_tag(tag) == payload_list
+
+
+def test_uaflix_extract_player_tabs() -> None:
+    html = """
+    <div class="tabs-sel">
+      <div class="tabs-link">Трейлер</div>
+      <div class="tabs-link">Ashdi</div>
+    </div>
+    <div class="tabs-b video-box"><iframe src="https://www.youtube.com/embed/abc"></iframe></div>
+    <div class="tabs-b video-box"><iframe src="//ashdi.vip/vod/999"></iframe></div>
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    tabs = UaflixParser._extract_player_tabs(soup, "https://uafix.net/film.html")
+    assert tabs == [("Ashdi", "https://ashdi.vip/vod/999")]
+
+    meta_html = """
+    <meta property="og:video:iframe" content="<iframe src='https://zetvideo.net/vod/45234'></iframe>">
+    <div class="tabs-b video-box"><iframe src="https://www.youtube.com/embed/abc"></iframe></div>
+    """
+    meta_soup = BeautifulSoup(meta_html, "html.parser")
+    meta_tabs = UaflixParser._extract_player_tabs(meta_soup, "https://uafix.net/film.html")
+    assert meta_tabs == [("ZetVideo / Озвучка", "https://zetvideo.net/vod/45234")]
+
+
+def test_uafilms_map_sources_to_voices() -> None:
+    payload = {
+        "sources": [
+            {
+                "url": "https://films.aartzz.pp.ua/master.m3u8?cdn=fenix",
+                "streamable": True,
+                "quality": "FHD",
+                "studio": {"name": "Dzuski"},
+                "provider": {"id": "fenix", "name": "Fenix"},
+            },
+            {
+                "url": "https://blocked.example.com/nope.m3u8",
+                "streamable": False,
+                "quality": "HD",
+                "provider": {"name": "Broken"},
+            },
+        ]
+    }
+    voices = UafilmsParser._map_sources_to_voices(payload)
+    assert len(voices) == 1
+    assert voices[0].name == "Fenix · Dzuski (FHD)"
+    assert voices[0].url == "https://films.aartzz.pp.ua/master.m3u8?cdn=fenix"
+
+
+def test_score_candidate_token_matching_and_enrich() -> None:
+    score = BaseParser.score_candidate(
+        "Хижак: Дикі землі",
+        "Хижак 6: Дикі землі / Predator: Badlands",
+        "2025 Хижак 6: Дикі землі",
+        "2025",
+    )
+    assert score >= 17
+
+    meta_seasons = [
+        Season(
+            name="Сезон 1",
+            episodes=[
+                Episode(
+                    name="1. Пілот",
+                    url="uafilms://tv/1411/1/1",
+                    image="https://img.example/still.jpg",
+                    runtime=43,
+                )
+            ],
+        )
+    ]
+    other_voices = [
+        TvVoice(
+            name="[uaserials] Плеєр",
+            seasons=[
+                Season(
+                    name="Сезон 1",
+                    episodes=[Episode(name="1 серія", url="https://cdn.example/s01e01.m3u8")],
+                )
+            ],
+        )
+    ]
+    _enrich_tv_voices_with_metadata(other_voices, meta_seasons)
+    ep = other_voices[0].seasons[0].episodes[0]
+    assert ep.name == "1. Пілот"
+    assert ep.image == "https://img.example/still.jpg"
+    assert ep.runtime == 43
+
+
+def test_subtitles_extraction_playerjs_and_uafilms() -> None:
+    html = """
+    <script>
+    var player = new Playerjs({
+        id: "player",
+        file: "https://ashdi.vip/hls/movie.m3u8",
+        subtitle: "[Укр]https://ashdi.vip/sub/uk.vtt,[Eng]https://ashdi.vip/sub/en.vtt"
+    });
+    </script>
+    """
+    subs = parse_playerjs_subtitles(html)
+    assert len(subs) == 2
+    assert subs[0].label == "Укр"
+    assert subs[0].url == "https://ashdi.vip/sub/uk.vtt"
+
+    uaf_subs = [Subtitle(label="Українські", url="https://films.aartzz.pp.ua/sub/uk.vtt", lang="uk")]
+    voices = UafilmsParser._map_sources_to_voices(
+        {"sources": [{"url": "https://films.aartzz.pp.ua/m.m3u8", "provider": {"name": "Fenix"}}]},
+        subtitles=uaf_subs,
+    )
+    assert len(voices) == 1
+    assert len(voices[0].subtitles) == 1
+    assert voices[0].subtitles[0].label == "Українські"

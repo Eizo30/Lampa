@@ -1,0 +1,379 @@
+import asyncio
+import json
+import logging
+import time
+from typing import Any, Literal, Optional
+
+import httpx
+
+from app.config import Settings
+from app.models import (
+    Episode,
+    MovieResponse,
+    MovieVoice,
+    SearchResponse,
+    Season,
+    Subtitle,
+    TvResponse,
+    TvVoice,
+)
+from app.parsers.base import BaseParser
+
+logger = logging.getLogger(__name__)
+
+
+class UafilmsParser(BaseParser):
+    """Client for UAFilms OMSS API (https://films.aartzz.pp.ua)."""
+
+    name = "uafilms"
+
+    def __init__(self, settings: Settings, client: Optional[httpx.AsyncClient] = None) -> None:
+        super().__init__(settings, client=None)
+        self._httpx_client = client
+
+    @property
+    def api_base(self) -> str:
+        return self.settings.uafilms_api_url.rstrip("/")
+
+    def _api_headers(self) -> dict[str, str]:
+        headers = {"Accept": "application/json"}
+        if self.settings.uafilms_api_key:
+            headers["x-api-key"] = self.settings.uafilms_api_key
+        return headers
+
+    async def _api_get(
+        self,
+        path: str,
+        params: Optional[dict[str, Any]] = None,
+        timeout_seconds: Optional[float] = None,
+    ) -> Optional[dict[str, Any]]:
+        url = f"{self.api_base}{path}"
+        effective_timeout = timeout_seconds if timeout_seconds is not None else max(self.settings.http_timeout_seconds, 20.0)
+        timeout = httpx.Timeout(effective_timeout)
+
+        try:
+            if self._httpx_client is not None:
+                resp = await self._httpx_client.get(
+                    url,
+                    headers=self._api_headers(),
+                    params=params,
+                    timeout=timeout,
+                )
+            else:
+                async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                    resp = await client.get(
+                        url,
+                        headers=self._api_headers(),
+                        params=params,
+                    )
+
+            if resp.status_code >= 400:
+                logger.warning("[%s] HTTP %s for %s", self.name, resp.status_code, path)
+                return None
+
+            data = resp.json()
+            return data if isinstance(data, dict) else None
+        except httpx.TimeoutException:
+            logger.warning("[%s] Timeout requesting %s", self.name, path)
+        except Exception as exc:
+            logger.warning("[%s] Error requesting %s: %s", self.name, path, exc)
+        return None
+
+    @staticmethod
+    def _map_sources_to_voices(
+        payload: dict[str, Any],
+        subtitles: Optional[list[Subtitle]] = None,
+    ) -> list[MovieVoice]:
+        """Convert UAFilms OMSS `sources` array into MovieVoice entries."""
+        sources = payload.get("sources")
+        if not isinstance(sources, list):
+            return []
+
+        shared_subs = list(subtitles or [])
+        voices: list[MovieVoice] = []
+        seen_urls: set[str] = set()
+
+        for src in sources:
+            if not isinstance(src, dict):
+                continue
+            if src.get("streamable") is False:
+                continue
+            url = str(src.get("url") or "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+
+            provider_name = str((src.get("provider") or {}).get("name") or "UAFilms").strip()
+            studio_name = str((src.get("studio") or {}).get("name") or "").strip()
+            quality = str(src.get("quality") or "").strip()
+
+            audio_tracks = src.get("audioTracks")
+            if not studio_name and isinstance(audio_tracks, list) and audio_tracks:
+                studio_name = ", ".join(str(t) for t in audio_tracks[:3])
+
+            parts = [provider_name]
+            if studio_name:
+                parts.append(studio_name)
+            label = " · ".join(parts)
+            if quality:
+                label = f"{label} ({quality})"
+
+            voices.append(MovieVoice(name=label, url=url, subtitles=shared_subs))
+
+        return voices
+
+    async def _resolve_media_id(
+        self,
+        title: str,
+        year: Optional[str],
+        media_type: Literal["movie", "tv"],
+        tmdb_id: Optional[str] = None,
+        imdb_id: Optional[str] = None,
+    ) -> Optional[str]:
+        if tmdb_id:
+            return str(tmdb_id).strip()
+        if imdb_id:
+            return str(imdb_id).strip()
+
+        data = await self._api_get("/api/search", params={"q": title})
+        if not data:
+            return None
+
+        items = data.get("results") or data.get("items") or []
+        if not isinstance(items, list):
+            return None
+
+        target_norm = self.normalize_title(title)
+        best_id: Optional[str] = None
+        best_score = -1
+
+        for item in items[:15]:
+            if not isinstance(item, dict):
+                continue
+            item_type = item.get("type") or item.get("mediaType")
+            if item_type and item_type != media_type:
+                continue
+
+            item_id = item.get("id")
+            if not item_id:
+                continue
+
+            cand_title = str(item.get("title") or item.get("name") or "")
+            norm_cand = self.normalize_title(cand_title)
+            score = 0
+            if norm_cand == target_norm:
+                score += 10
+            elif target_norm and target_norm in norm_cand:
+                score += 5
+            if year and str(item.get("year") or "") == str(year):
+                score += 4
+
+            if score > best_score:
+                best_score = score
+                best_id = str(item_id)
+
+        return best_id
+
+    async def _api_get_sse_sources(
+        self,
+        path: str,
+        params: Optional[dict[str, Any]] = None,
+        deadline_seconds: float = 10.0,
+    ) -> tuple[list[dict[str, Any]], list[Subtitle]]:
+        """Stream SSE events up to deadline_seconds and collect OMSS sources and subtitles."""
+        url = f"{self.api_base}{path}"
+        merged_params = dict(params or {})
+        merged_params["sse"] = "1"
+        collected: list[dict[str, Any]] = []
+        subtitles: list[Subtitle] = []
+        seen_sub_urls: set[str] = set()
+        deadline = time.monotonic() + deadline_seconds
+
+        def _collect_subtitles(raw_subs: Any) -> None:
+            if not isinstance(raw_subs, list):
+                return
+            for sub in raw_subs:
+                if not isinstance(sub, dict):
+                    continue
+                sub_url = str(sub.get("url") or "").strip()
+                if not sub_url or sub_url in seen_sub_urls:
+                    continue
+                seen_sub_urls.add(sub_url)
+                sub_label = str(sub.get("label") or sub.get("lang") or "Субтитри").strip()
+                sub_lang = str(sub.get("lang") or "").strip() or None
+                subtitles.append(Subtitle(label=sub_label, url=sub_url, lang=sub_lang))
+
+        async def _consume(client: httpx.AsyncClient) -> None:
+            async with client.stream(
+                "GET",
+                url,
+                headers=self._api_headers(),
+                params=merged_params,
+                timeout=httpx.Timeout(deadline_seconds + 2.0, read=deadline_seconds),
+            ) as resp:
+                if resp.status_code >= 400:
+                    logger.warning("[%s] SSE HTTP %s for %s", self.name, resp.status_code, path)
+                    return
+
+                content_type = (resp.headers.get("content-type") or "").lower()
+                if "application/json" in content_type:
+                    body = await resp.aread()
+                    data = json.loads(body)
+                    if isinstance(data, dict):
+                        if isinstance(data.get("sources"), list):
+                            collected.extend(s for s in data["sources"] if isinstance(s, dict))
+                        _collect_subtitles(data.get("subtitles"))
+                    return
+
+                async for line in resp.aiter_lines():
+                    if time.monotonic() >= deadline:
+                        break
+                    if not line or not line.startswith("data:"):
+                        continue
+                    raw_json = line[5:].strip()
+                    if not raw_json or raw_json == "[DONE]":
+                        continue
+                    try:
+                        event_data = json.loads(raw_json)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(event_data, dict):
+                        continue
+
+                    _collect_subtitles(event_data.get("subtitles"))
+                    if isinstance(event_data.get("sources"), list):
+                        collected.extend(s for s in event_data["sources"] if isinstance(s, dict))
+                    elif isinstance(event_data.get("source"), dict):
+                        collected.append(event_data["source"])
+                    elif event_data.get("url"):
+                        collected.append(event_data)
+
+        try:
+            if self._httpx_client is not None:
+                await asyncio.wait_for(_consume(self._httpx_client), timeout=deadline_seconds)
+            else:
+                async with httpx.AsyncClient(follow_redirects=True) as client:
+                    await asyncio.wait_for(_consume(client), timeout=deadline_seconds)
+        except asyncio.TimeoutError:
+            logger.info(
+                "[%s] SSE deadline %.1fs reached for %s (collected %d sources)",
+                self.name,
+                deadline_seconds,
+                path,
+                len(collected),
+            )
+        except Exception as exc:
+            logger.warning("[%s] SSE error for %s: %s", self.name, path, exc)
+
+        return collected, subtitles
+
+    async def fetch_tv_metadata(
+        self,
+        media_id: str,
+    ) -> list[Season]:
+        """Fetch TMDB-backed seasons and episode metadata (titles, stills, runtime) from UAFilms."""
+        details = await self._api_get("/api/details", params={"id": media_id, "type": "tv"})
+        seasons_meta = (details or {}).get("seasons")
+        raw_total = (
+            (details or {}).get("numberOfSeasons")
+            or (details or {}).get("totalSeasons")
+            or (len(seasons_meta) if isinstance(seasons_meta, list) else 0)
+            or 1
+        )
+        total_seasons = max(1, min(int(raw_total), 25))
+
+        season_payloads = await asyncio.gather(
+            *(
+                self._api_get("/api/season", params={"id": media_id, "season": s_num})
+                for s_num in range(1, total_seasons + 1)
+            ),
+            return_exceptions=True,
+        )
+
+        seasons: list[Season] = []
+        for s_num, s_data in enumerate(season_payloads, start=1):
+            if isinstance(s_data, Exception) or not isinstance(s_data, dict):
+                continue
+            ep_list = s_data.get("episodes")
+            if not isinstance(ep_list, list) or not ep_list:
+                continue
+
+            season_title = str(s_data.get("name") or s_data.get("title") or f"Сезон {s_num}").strip()
+            episodes: list[Episode] = []
+            for ep in ep_list:
+                if not isinstance(ep, dict):
+                    continue
+                ep_num = int(ep.get("episodeNumber") or len(episodes) + 1)
+                ep_title = str(ep.get("name") or ep.get("title") or "").strip()
+                if ep_title and ep_title.lower() not in (f"серія {ep_num}", f"episode {ep_num}"):
+                    formatted_name = (
+                        ep_title if ep_title.startswith(f"{ep_num}.") else f"{ep_num}. {ep_title}"
+                    )
+                else:
+                    formatted_name = f"Серія {ep_num}"
+
+                still_url = str(ep.get("stillUrl") or "").strip() or None
+                ep_runtime = ep.get("runtime") if isinstance(ep.get("runtime"), int) else None
+
+                episodes.append(
+                    Episode(
+                        name=formatted_name,
+                        url=f"uafilms://tv/{media_id}/{s_num}/{ep_num}",
+                        image=still_url,
+                        runtime=ep_runtime,
+                    )
+                )
+
+            if episodes:
+                seasons.append(Season(name=season_title, episodes=episodes))
+
+        return seasons
+
+    async def search(
+        self,
+        title: str,
+        year: Optional[str],
+        media_type: Literal["movie", "tv"],
+        *,
+        tmdb_id: Optional[str] = None,
+        imdb_id: Optional[str] = None,
+    ) -> SearchResponse:
+        if not self.settings.uafilms_api_key:
+            return MovieResponse(voices=[]) if media_type == "movie" else TvResponse(voices=[])
+
+        media_id = await self._resolve_media_id(title, year, media_type, tmdb_id=tmdb_id, imdb_id=imdb_id)
+        if not media_id:
+            logger.info("[%s] Could not resolve media ID for title=%r", self.name, title)
+            return MovieResponse(voices=[]) if media_type == "movie" else TvResponse(voices=[])
+
+        if media_type == "movie":
+            sources, subtitles = await self._api_get_sse_sources(
+                f"/v1/movies/{media_id}",
+                params={"platform": "web"},
+                deadline_seconds=10.0,
+            )
+            return MovieResponse(voices=self._map_sources_to_voices({"sources": sources}, subtitles=subtitles))
+
+        seasons = await self.fetch_tv_metadata(media_id)
+        if not seasons:
+            return TvResponse(voices=[])
+
+        return TvResponse(
+            voices=[TvVoice(name="UAFilms (всі джерела)", seasons=seasons)]
+        )
+
+    async def resolve_tv_episode(
+        self,
+        media_id: str,
+        season: int,
+        episode: int,
+    ) -> list[MovieVoice]:
+        """Resolve stream sources for a specific TV episode on demand via SSE."""
+        if not self.settings.uafilms_api_key:
+            return []
+        sources, subtitles = await self._api_get_sse_sources(
+            f"/v1/tv/{media_id}/seasons/{season}/episodes/{episode}",
+            params={"platform": "web"},
+            deadline_seconds=10.0,
+        )
+        return self._map_sources_to_voices({"sources": sources}, subtitles=subtitles)

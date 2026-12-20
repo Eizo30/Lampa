@@ -1,0 +1,303 @@
+import asyncio
+import logging
+from pathlib import Path
+import re
+import time
+from typing import Literal, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.cache import TTLCache
+from app.config import Settings, get_settings
+from app.models import MovieResponse, MovieVoice, SearchResponse, TvResponse, TvVoice
+from app.parsers import (
+    BaseParser,
+    EneyidaParser,
+    MockParser,
+    UaflixParser,
+    UafilmsParser,
+    UakinoParser,
+    UaserialsParser,
+)
+
+settings = get_settings()
+
+logging.basicConfig(
+    level=getattr(logging, settings.log_level.upper(), logging.INFO),
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("lampa_ua_local")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+PLUGIN_JS_PATH = STATIC_DIR / "plugin.js"
+
+search_cache: TTLCache[SearchResponse] = TTLCache(
+    ttl_seconds=settings.cache_ttl_seconds,
+    max_items=settings.cache_max_items,
+)
+episode_cache: TTLCache[MovieResponse] = TTLCache(
+    ttl_seconds=settings.cache_ttl_seconds,
+    max_items=settings.cache_max_items,
+)
+_search_locks: dict[str, asyncio.Lock] = {}
+
+app = FastAPI(
+    title=settings.app_name,
+    version="1.0.0",
+    description="Self-hosted Ukrainian media search backend and Lampa plugin.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next) -> Response:
+    """Log incoming HTTP requests with execution duration."""
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    logger.info(
+        "%s %s?%s -> %s (%.1f ms)",
+        request.method,
+        request.url.path,
+        request.url.query,
+        response.status_code,
+        elapsed_ms,
+    )
+    return response
+
+
+def _resolve_base_url(request: Request) -> str:
+    """Build external base URL from request, respecting reverse-proxy headers."""
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    forwarded_host = request.headers.get("x-forwarded-host")
+    if forwarded_proto and forwarded_host:
+        return f"{forwarded_proto}://{forwarded_host}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+@app.get("/health")
+async def health(cfg: Settings = Depends(get_settings)) -> dict[str, object]:
+    """Healthcheck endpoint for Docker / Proxmox monitoring."""
+    return {
+        "status": "ok",
+        "mock": cfg.use_mock,
+        "cache_ttl_seconds": cfg.cache_ttl_seconds,
+    }
+
+
+@app.get("/plugin.js")
+async def get_plugin_js(
+    request: Request,
+    cfg: Settings = Depends(get_settings),
+) -> Response:
+    """Serve Lampa JS plugin with dynamically injected API_URL and PLUGIN_TITLE."""
+    if not PLUGIN_JS_PATH.exists():
+        raise HTTPException(status_code=404, detail="plugin.js not found")
+
+    api_url = _resolve_base_url(request)
+    js_template = PLUGIN_JS_PATH.read_text(encoding="utf-8")
+    js_rendered = (
+        js_template
+        .replace("__API_URL__", api_url)
+        .replace("__PLUGIN_TITLE__", cfg.plugin_title.replace("'", "\\'"))
+    )
+
+    return Response(
+        content=js_rendered,
+        media_type="application/javascript; charset=utf-8",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+def _extract_first_int(text: str, fallback: int) -> int:
+    match = re.search(r"(\d+)", text or "")
+    return int(match.group(1)) if match else fallback
+
+
+def _enrich_tv_voices_with_metadata(
+    voices: list[TvVoice],
+    uafilms_seasons: list,
+) -> None:
+    """Enrich episodes from all providers with TMDB titles, stills, and runtimes."""
+    if not uafilms_seasons:
+        return
+
+    meta_map: dict[tuple[int, int], tuple[str, Optional[str], Optional[int]]] = {}
+    for s_idx, season in enumerate(uafilms_seasons):
+        s_num = _extract_first_int(season.name, s_idx + 1)
+        for e_idx, ep in enumerate(season.episodes):
+            e_num = _extract_first_int(ep.name, e_idx + 1)
+            meta_map[(s_num, e_num)] = (ep.name, ep.image, ep.runtime)
+
+    for voice in voices:
+        for s_idx, season in enumerate(voice.seasons):
+            s_num = _extract_first_int(season.name, s_idx + 1)
+            for e_idx, ep in enumerate(season.episodes):
+                e_num = _extract_first_int(ep.name, e_idx + 1)
+                meta = meta_map.get((s_num, e_num))
+                if meta is None:
+                    continue
+                ep_name, ep_image, ep_runtime = meta
+                ep.name = ep_name
+                if ep.image is None and ep_image:
+                    ep.image = ep_image
+                if ep.runtime is None and ep_runtime:
+                    ep.runtime = ep_runtime
+
+
+async def _search_all_providers(
+    cfg: Settings,
+    title: str,
+    year: Optional[str],
+    media_type: Literal["movie", "tv"],
+    tmdb_id: Optional[str] = None,
+    imdb_id: Optional[str] = None,
+) -> SearchResponse:
+    """Query UAFilms (if key configured) and local providers concurrently and merge results."""
+    parsers: list[BaseParser] = []
+    if cfg.uafilms_api_key:
+        parsers.append(UafilmsParser(cfg))
+    parsers.extend([
+        EneyidaParser(cfg),
+        UaflixParser(cfg),
+        UaserialsParser(cfg),
+    ])
+
+    tasks = [
+        p.search(title, year, media_type, tmdb_id=tmdb_id, imdb_id=imdb_id)
+        if isinstance(p, UafilmsParser)
+        else p.search(title, year, media_type)
+        for p in parsers
+    ]
+    responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+    if media_type == "movie":
+        merged_movie: list[MovieVoice] = []
+        seen_urls: set[str] = set()
+        for parser, resp in zip(parsers, responses):
+            if isinstance(resp, Exception) or not isinstance(resp, MovieResponse):
+                if isinstance(resp, Exception):
+                    logger.warning("Provider %s failed: %s", parser.name, resp)
+                continue
+            for v in resp.voices:
+                if v.url not in seen_urls:
+                    seen_urls.add(v.url)
+                    merged_movie.append(
+                        MovieVoice(name=f"[{parser.name}] {v.name}", url=v.url, subtitles=v.subtitles)
+                    )
+        return MovieResponse(voices=merged_movie)
+
+    merged_tv: list[TvVoice] = []
+    uafilms_seasons = []
+    for parser, resp in zip(parsers, responses):
+        if isinstance(resp, Exception) or not isinstance(resp, TvResponse):
+            if isinstance(resp, Exception):
+                logger.warning("Provider %s failed: %s", parser.name, resp)
+            continue
+        if isinstance(parser, UafilmsParser) and resp.voices:
+            uafilms_seasons = resp.voices[0].seasons
+        for v in resp.voices:
+            merged_tv.append(TvVoice(name=f"[{parser.name}] {v.name}", seasons=v.seasons))
+
+    if uafilms_seasons:
+        _enrich_tv_voices_with_metadata(merged_tv, uafilms_seasons)
+
+    return TvResponse(voices=merged_tv)
+
+
+def _build_single_parser(cfg: Settings) -> BaseParser:
+    mapping: dict[str, type[BaseParser]] = {
+        "uafilms": UafilmsParser,
+        "eneyida": EneyidaParser,
+        "uaflix": UaflixParser,
+        "uaserials": UaserialsParser,
+        "uakino": UakinoParser,
+    }
+    parser_cls = mapping.get(cfg.parser_provider, EneyidaParser)
+    return parser_cls(cfg)
+
+
+@app.get("/search", response_model=SearchResponse)
+async def search_media(
+    title: str = Query(..., min_length=1, description="Movie or TV show title"),
+    year: Optional[str] = Query(default=None, description="Release year (optional)"),
+    type: Literal["movie", "tv"] = Query(..., description="Media type: movie or tv"),
+    tmdb_id: Optional[str] = Query(default=None, description="TMDB ID (optional)"),
+    imdb_id: Optional[str] = Query(default=None, description="IMDB ID (optional)"),
+    cfg: Settings = Depends(get_settings),
+) -> SearchResponse:
+    """Search Ukrainian streams for a movie or TV series with TTL caching."""
+    clean_title = title.strip()
+    clean_year = year.strip() if year else None
+    clean_tmdb = tmdb_id.strip() if tmdb_id else None
+    clean_imdb = imdb_id.strip() if imdb_id else None
+    cache_key = f"{type}:{clean_title.lower()}:{clean_year or ''}:{clean_tmdb or ''}"
+
+    cached = await search_cache.get(cache_key)
+    if cached is not None:
+        logger.info("Cache hit for key=%s", cache_key)
+        return cached
+
+    lock = _search_locks.setdefault(cache_key, asyncio.Lock())
+    async with lock:
+        cached = await search_cache.get(cache_key)
+        if cached is not None:
+            logger.info("Cache hit (after lock) for key=%s", cache_key)
+            return cached
+
+        logger.info("Cache miss for key=%s (mock=%s, provider=%s)", cache_key, cfg.use_mock, cfg.parser_provider)
+
+        try:
+            if cfg.use_mock:
+                result = await MockParser(cfg).search(clean_title, clean_year, type)
+            elif cfg.parser_provider == "auto":
+                result = await _search_all_providers(
+                    cfg, clean_title, clean_year, type, tmdb_id=clean_tmdb, imdb_id=clean_imdb
+                )
+            else:
+                single = _build_single_parser(cfg)
+                if isinstance(single, UafilmsParser):
+                    result = await single.search(
+                        clean_title, clean_year, type, tmdb_id=clean_tmdb, imdb_id=clean_imdb
+                    )
+                else:
+                    result = await single.search(clean_title, clean_year, type)
+
+            if not result.voices and cfg.mock_fallback_on_empty and not cfg.use_mock:
+                logger.info("Empty parser result; falling back to MockParser for key=%s", cache_key)
+                result = await MockParser(cfg).search(clean_title, clean_year, type)
+        except Exception as exc:
+            logger.exception("Unhandled error during search for key=%s: %s", cache_key, exc)
+            raise HTTPException(status_code=502, detail="Failed to fetch media sources") from exc
+
+        if result.voices:
+            await search_cache.set(cache_key, result)
+        return result
+
+
+@app.get("/resolve/tv", response_model=MovieResponse)
+async def resolve_tv_episode(
+    media_id: str = Query(..., min_length=1, description="UAFilms TMDB/IMDB ID"),
+    season: int = Query(..., ge=1),
+    episode: int = Query(..., ge=1),
+    cfg: Settings = Depends(get_settings),
+) -> MovieResponse:
+    """Resolve stream sources for a specific UAFilms TV episode on demand."""
+    cache_key = f"uafilms_ep:{media_id}:{season}:{episode}"
+    cached = await episode_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    voices = await UafilmsParser(cfg).resolve_tv_episode(media_id, season, episode)
+    resp = MovieResponse(voices=voices)
+    if voices:
+        await episode_cache.set(cache_key, resp)
+    return resp
