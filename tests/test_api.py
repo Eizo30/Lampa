@@ -341,3 +341,54 @@ def test_pick_matching_voice() -> None:
     assert _pick_matching_voice(voices, "Fenix · Dzuski (720p)") == [voices[1]]
     assert _pick_matching_voice(voices, "Unknown") == [voices[0]]
     assert _pick_matching_voice(voices, None) == voices
+
+
+def test_uafilms_per_provider_subtitle_attribution() -> None:
+    zet_sub = Subtitle(label="Українські", url="https://films.aartzz.pp.ua/subs/zet.vtt")
+
+    # 1. SSE-attached `_subtitles`: only zetvideo should get the subtitle
+    sse_sources = [
+        {
+            "url": "https://films.aartzz.pp.ua/ashdi.m3u8",
+            "provider": {"id": "ashdi", "name": "Ashdi"},
+            "_subtitles": [],
+        },
+        {
+            "url": "https://films.aartzz.pp.ua/zet.m3u8",
+            "provider": {"id": "zetvideo", "name": "ZetVideo"},
+            "_subtitles": [zet_sub],
+        },
+        {
+            "url": "https://films.aartzz.pp.ua/sniplyo.mp4",
+            "provider": {"id": "sniplyo", "name": "Sniplyo"},
+            "_subtitles": [],
+        },
+    ]
+    voices = UafilmsParser._map_sources_to_voices({"sources": sse_sources})
+    by_provider = {v.name: v.subtitles for v in voices}
+    assert by_provider["Ashdi"] == []
+    assert by_provider["Sniplyo"] == []
+    assert len(by_provider["ZetVideo"]) == 1
+    assert by_provider["ZetVideo"][0].url == zet_sub.url
+
+    # 2. Top-level `payload["subtitles"]` tagged with `provider`
+    payload = {
+        "sources": [
+            {"url": "https://films.aartzz.pp.ua/ashdi.m3u8", "provider": {"id": "ashdi", "name": "Ashdi"}},
+            {"url": "https://films.aartzz.pp.ua/zet.m3u8", "provider": {"id": "zetvideo", "name": "ZetVideo"}},
+            {"url": "https://films.aartzz.pp.ua/sniplyo.mp4", "provider": {"id": "sniplyo", "name": "Sniplyo"}},
+        ],
+        "subtitles": [
+            {
+                "url": zet_sub.url,
+                "label": "Українські",
+                "provider": {"id": "zetvideo", "name": "ZetVideo"},
+            }
+        ],
+    }
+    voices2 = UafilmsParser._map_sources_to_voices(payload)
+    by_provider2 = {v.name: v.subtitles for v in voices2}
+    assert by_provider2["Ashdi"] == []
+    assert by_provider2["Sniplyo"] == []
+    assert len(by_provider2["ZetVideo"]) == 1
+    assert by_provider2["ZetVideo"][0].url == zet_sub.url

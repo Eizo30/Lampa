@@ -81,16 +81,59 @@ class UafilmsParser(BaseParser):
         return None
 
     @staticmethod
+    def _parse_subtitle_dicts(raw_subs: Any) -> list[tuple[Optional[str], Subtitle]]:
+        """Parse raw UAFilms subtitle dicts into (provider_key, Subtitle) tuples."""
+        if not isinstance(raw_subs, list):
+            return []
+
+        parsed: list[tuple[Optional[str], Subtitle]] = []
+        seen_urls: set[str] = set()
+
+        for sub in raw_subs:
+            if not isinstance(sub, dict):
+                continue
+            sub_url = str(sub.get("url") or "").strip()
+            if not sub_url or sub_url in seen_urls:
+                continue
+            seen_urls.add(sub_url)
+
+            prov = sub.get("provider")
+            if isinstance(prov, dict):
+                raw_key = prov.get("id") or prov.get("name")
+                provider_key = str(raw_key).strip().lower() if raw_key else None
+            else:
+                provider_key = None
+
+            sub_label = str(sub.get("label") or sub.get("lang") or "Субтитри").strip()
+            sub_lang = str(sub.get("lang") or "").strip() or None
+            parsed.append((provider_key, Subtitle(label=sub_label, url=sub_url, lang=sub_lang)))
+
+        return parsed
+
+    @staticmethod
+    def _source_provider_keys(src: dict[str, Any]) -> set[str]:
+        prov = src.get("provider")
+        if not isinstance(prov, dict):
+            return set()
+        keys: set[str] = set()
+        for field in ("id", "name"):
+            val = prov.get(field)
+            if val:
+                keys.add(str(val).strip().lower())
+        return keys
+
+    @staticmethod
     def _map_sources_to_voices(
         payload: dict[str, Any],
         subtitles: Optional[list[Subtitle]] = None,
     ) -> list[MovieVoice]:
-        """Convert UAFilms OMSS `sources` array into MovieVoice entries."""
+        """Convert UAFilms OMSS `sources` array into MovieVoice entries with per-source subtitles."""
         sources = payload.get("sources")
         if not isinstance(sources, list):
             return []
 
-        shared_subs = list(subtitles or [])
+        payload_subs = UafilmsParser._parse_subtitle_dicts(payload.get("subtitles"))
+        fallback_subs = list(subtitles or [])
         voices: list[MovieVoice] = []
         seen_urls: set[str] = set()
 
@@ -119,7 +162,32 @@ class UafilmsParser(BaseParser):
             if quality:
                 label = f"{label} ({quality})"
 
-            voices.append(MovieVoice(name=label, url=url, subtitles=shared_subs))
+            src_keys = UafilmsParser._source_provider_keys(src)
+            src_subs: list[Subtitle] = []
+            seen_sub_urls: set[str] = set()
+
+            def _add_sub(sub: Subtitle) -> None:
+                if sub.url not in seen_sub_urls:
+                    seen_sub_urls.add(sub.url)
+                    src_subs.append(sub)
+
+            attached = src.get("_subtitles")
+            if isinstance(attached, list):
+                for sub in attached:
+                    if isinstance(sub, Subtitle):
+                        _add_sub(sub)
+
+            for _, sub in UafilmsParser._parse_subtitle_dicts(src.get("subtitles")):
+                _add_sub(sub)
+
+            for p_key, sub in payload_subs:
+                if p_key is None or p_key in src_keys:
+                    _add_sub(sub)
+
+            for sub in fallback_subs:
+                _add_sub(sub)
+
+            voices.append(MovieVoice(name=label, url=url, subtitles=src_subs))
 
         return voices
 
@@ -181,7 +249,7 @@ class UafilmsParser(BaseParser):
         params: Optional[dict[str, Any]] = None,
         deadline_seconds: float = 10.0,
     ) -> tuple[list[dict[str, Any]], list[Subtitle]]:
-        """Stream SSE events up to deadline_seconds and collect OMSS sources and subtitles."""
+        """Stream SSE events up to deadline_seconds and collect OMSS sources with per-provider subtitles."""
         url = f"{self.api_base}{path}"
         merged_params = dict(params or {})
         merged_params["sse"] = "1"
@@ -190,19 +258,10 @@ class UafilmsParser(BaseParser):
         seen_sub_urls: set[str] = set()
         deadline = time.monotonic() + deadline_seconds
 
-        def _collect_subtitles(raw_subs: Any) -> None:
-            if not isinstance(raw_subs, list):
-                return
-            for sub in raw_subs:
-                if not isinstance(sub, dict):
-                    continue
-                sub_url = str(sub.get("url") or "").strip()
-                if not sub_url or sub_url in seen_sub_urls:
-                    continue
-                seen_sub_urls.add(sub_url)
-                sub_label = str(sub.get("label") or sub.get("lang") or "Субтитри").strip()
-                sub_lang = str(sub.get("lang") or "").strip() or None
-                subtitles.append(Subtitle(label=sub_label, url=sub_url, lang=sub_lang))
+        def _append_untagged_subtitle(sub: Subtitle) -> None:
+            if sub.url not in seen_sub_urls:
+                seen_sub_urls.add(sub.url)
+                subtitles.append(sub)
 
         async def _consume(client: httpx.AsyncClient) -> None:
             async with client.stream(
@@ -221,9 +280,22 @@ class UafilmsParser(BaseParser):
                     body = await resp.aread()
                     data = json.loads(body)
                     if isinstance(data, dict):
+                        parsed_subs = self._parse_subtitle_dicts(data.get("subtitles"))
                         if isinstance(data.get("sources"), list):
-                            collected.extend(s for s in data["sources"] if isinstance(s, dict))
-                        _collect_subtitles(data.get("subtitles"))
+                            for raw_src in data["sources"]:
+                                if not isinstance(raw_src, dict):
+                                    continue
+                                src_copy = dict(raw_src)
+                                src_keys = self._source_provider_keys(src_copy)
+                                src_copy["_subtitles"] = [
+                                    sub
+                                    for p_key, sub in parsed_subs
+                                    if p_key is not None and p_key in src_keys
+                                ]
+                                collected.append(src_copy)
+                        for p_key, sub in parsed_subs:
+                            if p_key is None:
+                                _append_untagged_subtitle(sub)
                     return
 
                 async for line in resp.aiter_lines():
@@ -241,13 +313,25 @@ class UafilmsParser(BaseParser):
                     if not isinstance(event_data, dict):
                         continue
 
-                    _collect_subtitles(event_data.get("subtitles"))
+                    parsed_event_subs = self._parse_subtitle_dicts(event_data.get("subtitles"))
+                    event_subs = [sub for _, sub in parsed_event_subs]
+
+                    event_sources: list[dict[str, Any]] = []
                     if isinstance(event_data.get("sources"), list):
-                        collected.extend(s for s in event_data["sources"] if isinstance(s, dict))
+                        event_sources = [s for s in event_data["sources"] if isinstance(s, dict)]
                     elif isinstance(event_data.get("source"), dict):
-                        collected.append(event_data["source"])
+                        event_sources = [event_data["source"]]
                     elif event_data.get("url"):
-                        collected.append(event_data)
+                        event_sources = [event_data]
+
+                    if event_sources:
+                        for raw_src in event_sources:
+                            src_copy = dict(raw_src)
+                            src_copy["_subtitles"] = list(event_subs)
+                            collected.append(src_copy)
+                    elif event_subs:
+                        for sub in event_subs:
+                            _append_untagged_subtitle(sub)
 
         try:
             if self._httpx_client is not None:
