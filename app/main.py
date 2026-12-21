@@ -283,21 +283,43 @@ async def search_media(
         return result
 
 
+def _pick_matching_voice(voices: list[MovieVoice], target_voice: Optional[str]) -> list[MovieVoice]:
+    """Return a single matching voice when `target_voice` is specified, with fallback."""
+    if not target_voice or not voices:
+        return voices
+
+    target_clean = target_voice.strip().lower()
+    # 1. Exact match
+    for v in voices:
+        if v.name.strip().lower() == target_clean:
+            return [v]
+
+    # 2. Match by provider/studio prefix (before quality parens)
+    target_base = target_clean.split("(")[0].strip()
+    for v in voices:
+        if target_base and target_base in v.name.strip().lower():
+            return [v]
+
+    # 3. Fallback to first available voice so playback still starts in 1 click
+    return [voices[0]]
+
+
 @app.get("/resolve/tv", response_model=MovieResponse)
 async def resolve_tv_episode(
     media_id: str = Query(..., min_length=1, description="UAFilms TMDB/IMDB ID"),
     season: int = Query(..., ge=1),
     episode: int = Query(..., ge=1),
+    voice: Optional[str] = Query(default=None, description="Preferred voice/source name"),
     cfg: Settings = Depends(get_settings),
 ) -> MovieResponse:
     """Resolve stream sources for a specific UAFilms TV episode on demand."""
     cache_key = f"uafilms_ep:{media_id}:{season}:{episode}"
     cached = await episode_cache.get(cache_key)
     if cached is not None:
-        return cached
+        return MovieResponse(voices=_pick_matching_voice(cached.voices, voice))
 
     voices = await UafilmsParser(cfg).resolve_tv_episode(media_id, season, episode)
     resp = MovieResponse(voices=voices)
     if voices:
         await episode_cache.set(cache_key, resp)
-    return resp
+    return MovieResponse(voices=_pick_matching_voice(voices, voice))

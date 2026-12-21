@@ -538,12 +538,17 @@
                     saveLastState(movie, activeVoice.name, activeSeason.name);
 
                     if (String(ep.url || '').indexOf('uafilms://tv/') === 0) {
-                        var parts = String(ep.url).replace('uafilms://tv/', '').split('/');
+                        var rawUrl = String(ep.url).replace('uafilms://tv/', '');
+                        var splitIdx = rawUrl.indexOf('?');
+                        var pathOnly = splitIdx >= 0 ? rawUrl.slice(0, splitIdx) : rawUrl;
+                        var extraQuery = splitIdx >= 0 ? rawUrl.slice(splitIdx + 1) : '';
+                        var parts = pathOnly.split('/');
                         var resolveUrl =
                             API_URL +
                             '/resolve/tv?media_id=' + encodeURIComponent(parts[0]) +
                             '&season=' + encodeURIComponent(parts[1]) +
-                            '&episode=' + encodeURIComponent(parts[2]);
+                            '&episode=' + encodeURIComponent(parts[2]) +
+                            (extraQuery ? '&' + extraQuery : '');
 
                         Lampa.Noty.show('Завантаження джерел серії...');
                         network.silent(

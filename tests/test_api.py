@@ -11,8 +11,8 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
-from app.main import _enrich_tv_voices_with_metadata, app, search_cache
-from app.models import Episode, Season, Subtitle, TvVoice
+from app.main import _enrich_tv_voices_with_metadata, _pick_matching_voice, app, search_cache
+from app.models import Episode, MovieVoice, Season, Subtitle, TvVoice
 from app.parsers.base import BaseParser
 from app.parsers.cdn import (
     decode_tortuga,
@@ -330,3 +330,14 @@ def test_subtitles_extraction_playerjs_and_uafilms() -> None:
     assert len(voices) == 1
     assert len(voices[0].subtitles) == 1
     assert voices[0].subtitles[0].label == "Українські"
+
+
+def test_pick_matching_voice() -> None:
+    voices = [
+        MovieVoice(name="Ashdi · Дубляж (FHD)", url="https://a.m3u8"),
+        MovieVoice(name="Fenix · Dzuski (1080p)", url="https://f.m3u8"),
+    ]
+    assert _pick_matching_voice(voices, "Fenix · Dzuski (1080p)") == [voices[1]]
+    assert _pick_matching_voice(voices, "Fenix · Dzuski (720p)") == [voices[1]]
+    assert _pick_matching_voice(voices, "Unknown") == [voices[0]]
+    assert _pick_matching_voice(voices, None) == voices

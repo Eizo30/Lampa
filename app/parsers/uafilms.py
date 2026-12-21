@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from typing import Any, Literal, Optional
+from urllib.parse import quote
 
 import httpx
 
@@ -354,19 +355,55 @@ class UafilmsParser(BaseParser):
             )
             return MovieResponse(voices=self._map_sources_to_voices({"sources": sources}, subtitles=subtitles))
 
-        seasons = await self.fetch_tv_metadata(media_id)
+        seasons, first_ep_voices = await asyncio.gather(
+            self.fetch_tv_metadata(media_id),
+            self.resolve_tv_episode(media_id, 1, 1, deadline_seconds=8.0),
+        )
         if not seasons:
             return TvResponse(voices=[])
 
-        return TvResponse(
-            voices=[TvVoice(name="UAFilms (всі джерела)", seasons=seasons)]
-        )
+        if not first_ep_voices:
+            return TvResponse(
+                voices=[TvVoice(name="UAFilms (всі джерела)", seasons=seasons)]
+            )
+
+        tv_voices: list[TvVoice] = []
+        for voice in first_ep_voices:
+            cloned_seasons: list[Season] = []
+            for s_idx, season in enumerate(seasons):
+                cloned_eps: list[Episode] = []
+                for e_idx, ep in enumerate(season.episodes):
+                    if s_idx == 0 and e_idx == 0:
+                        cloned_eps.append(
+                            Episode(
+                                name=ep.name,
+                                url=voice.url,
+                                image=ep.image,
+                                runtime=ep.runtime,
+                                subtitles=voice.subtitles,
+                            )
+                        )
+                    else:
+                        cloned_eps.append(
+                            Episode(
+                                name=ep.name,
+                                url=f"{ep.url}?voice={quote(voice.name, safe='')}",
+                                image=ep.image,
+                                runtime=ep.runtime,
+                                subtitles=ep.subtitles,
+                            )
+                        )
+                cloned_seasons.append(Season(name=season.name, episodes=cloned_eps))
+            tv_voices.append(TvVoice(name=voice.name, seasons=cloned_seasons))
+
+        return TvResponse(voices=tv_voices)
 
     async def resolve_tv_episode(
         self,
         media_id: str,
         season: int,
         episode: int,
+        deadline_seconds: float = 10.0,
     ) -> list[MovieVoice]:
         """Resolve stream sources for a specific TV episode on demand via SSE."""
         if not self.settings.uafilms_api_key:
@@ -374,6 +411,6 @@ class UafilmsParser(BaseParser):
         sources, subtitles = await self._api_get_sse_sources(
             f"/v1/tv/{media_id}/seasons/{season}/episodes/{episode}",
             params={"platform": "web"},
-            deadline_seconds=10.0,
+            deadline_seconds=deadline_seconds,
         )
         return self._map_sources_to_voices({"sources": sources}, subtitles=subtitles)
