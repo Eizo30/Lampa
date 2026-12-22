@@ -704,6 +704,11 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "isSeasonFullyWatched" in plugin_resp.text
     assert ".ua-local-season-btn.is-watched" in plugin_resp.text
     assert "Array.isArray(already.history)" in plugin_resp.text
+    assert "data-focus-key" in plugin_resp.text
+    assert "lastFocusKey" in plugin_resp.text
+    assert "ua_local_history_synced_v1" in plugin_resp.text
+    assert "Lampa.Favorite.get" in plugin_resp.text
+    assert "findElementByFocusKey" in plugin_resp.text
     assert "visibilitychange" in plugin_resp.text
 
     # Profiles CRUD

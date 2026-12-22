@@ -11,6 +11,7 @@
     var STORAGE_WATCHED_KEY = 'ua_local_watched_v1';
     var STORAGE_LAST_KEY = 'ua_local_last_v1';
     var STORAGE_PROFILE_KEY = 'ua_local_profile_v1';
+    var STORAGE_SYNCED_TS_KEY = 'ua_local_history_synced_v1';
     var prefetchedUrls = {};
     var profilesCache = [];
     var activePlayback = null;
@@ -74,9 +75,9 @@
             /* Episodes 4-column grid */
             '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.15em; }',
             '.ua-local-ep-card { cursor: pointer; min-width: 0; }',
-            '.ua-local-ep-card.is-watched .ua-local-thumb { filter: brightness(0.62) saturate(0.65); }',
-            '.ua-local-ep-card.is-watched.focus .ua-local-thumb { filter: none; }',
-            '.ua-local-ep-card.is-watched .ua-local-card-title { color: rgba(255, 255, 255, 0.58); }',
+            '.ua-local-ep-card.is-watched .ua-local-thumb, .ua-local-movie-card.is-watched .ua-local-thumb { filter: brightness(0.62) saturate(0.65); }',
+            '.ua-local-ep-card.is-watched.focus .ua-local-thumb, .ua-local-movie-card.is-watched.focus .ua-local-thumb { filter: none; }',
+            '.ua-local-ep-card.is-watched .ua-local-card-title, .ua-local-movie-card.is-watched .ua-local-card-title { color: rgba(255, 255, 255, 0.58); }',
             '.ua-local-ep-num { position: absolute; left: 0.45em; bottom: 0.25em; font-size: 2.1em; font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.85); z-index: 1; }',
             '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(16, 185, 129, 0.94); color: #fff; font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.55); }',
             '.ua-local-ep-inprogress { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(229, 160, 13, 0.92); color: #111; font-size: 0.78em; font-weight: 800; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.45); }',
@@ -150,6 +151,7 @@
         var isTv = resolveMediaType(movie) === 'tv';
         var card = {
             id: movie.id,
+            source: movie.source || 'tmdb',
             poster_path: movie.poster_path || '',
             backdrop_path: movie.backdrop_path || '',
             overview: movie.overview || '',
@@ -191,6 +193,23 @@
         var url = API_URL + '/history/' + encodeURIComponent(profileId) + '?limit=50';
         var handle = function (data) {
             if (!data || !Array.isArray(data.items)) return;
+
+            var syncedMap = Lampa.Storage.get(STORAGE_SYNCED_TS_KEY, {});
+            if (!syncedMap || typeof syncedMap !== 'object') syncedMap = {};
+
+            var visibleById = {};
+            try {
+                var existingCards = (Lampa.Favorite.get && Lampa.Favorite.get({ type: 'history' })) || [];
+                if (Array.isArray(existingCards)) {
+                    for (var cIdx = 0; cIdx < existingCards.length; cIdx++) {
+                        if (existingCards[cIdx] && typeof existingCards[cIdx].id !== 'undefined') {
+                            visibleById[String(existingCards[cIdx].id)] = true;
+                        }
+                    }
+                }
+            } catch (err) {}
+
+            var changed = false;
             var items = data.items.slice().reverse();
             items.forEach(function (item) {
                 try {
@@ -201,6 +220,7 @@
                         var numericId = Number(item.media_id);
                         cardObj.id = isNaN(numericId) ? item.media_id : numericId;
                     }
+                    if (!cardObj.source) cardObj.source = 'tmdb';
                     if (item.media_type === 'tv') {
                         if (!cardObj.name) cardObj.name = item.title || item.original_title || '';
                         if (!cardObj.original_name) cardObj.original_name = item.original_title || '';
@@ -212,16 +232,46 @@
                     }
                     if (!cardObj.poster_path && item.poster_path) cardObj.poster_path = item.poster_path;
                     if (!cardObj.backdrop_path && item.backdrop_path) cardObj.backdrop_path = item.backdrop_path;
+                    if (!cardObj.img && cardObj.poster_path) cardObj.img = resolveImageUrl(cardObj.poster_path, 'w300');
 
-                    var already = Lampa.Favorite.check && Lampa.Favorite.check(cardObj);
-                    var inHistory = already && Array.isArray(already.history)
-                        ? already.history.length > 0
-                        : Boolean(already && already.history);
-                    if (!inHistory) {
+                    var idStr = String(cardObj.id);
+                    var syncKey = profileId + '::' + idStr;
+                    var serverTs = Number(item.updated_at || 0);
+                    var prevTs = Number(syncedMap[syncKey] || 0);
+                    var inVisible = Boolean(visibleById[idStr]);
+
+                    if (!inVisible || serverTs > prevTs) {
+                        if (!inVisible && Lampa.Favorite.check && typeof Lampa.Favorite.remove === 'function') {
+                            var already = Lampa.Favorite.check(cardObj);
+                            var inHistory = already && Array.isArray(already.history)
+                                ? already.history.length > 0
+                                : Boolean(already && already.history);
+                            if (inHistory) {
+                                Lampa.Favorite.remove('history', cardObj);
+                            }
+                        }
                         Lampa.Favorite.add('history', cardObj, 100);
+                        syncedMap[syncKey] = serverTs || (Date.now() / 1000);
+                        visibleById[idStr] = true;
+                        changed = true;
                     }
                 } catch (err) {}
             });
+
+            if (changed) {
+                Lampa.Storage.set(STORAGE_SYNCED_TS_KEY, syncedMap);
+                try {
+                    if (Lampa.Activity && typeof Lampa.Activity.active === 'function') {
+                        var act = Lampa.Activity.active();
+                        if (
+                            act && act.component === 'favorite' && act.type === 'history' &&
+                            act.activity && typeof act.activity.refresh === 'function'
+                        ) {
+                            act.activity.refresh();
+                        }
+                    }
+                } catch (err) {}
+            }
         };
 
         if (typeof window.fetch === 'function') {
@@ -597,6 +647,7 @@
         var bodyEl = $('<div></div>');
 
         var lastFocused = null;
+        var lastFocusKey = '';
         var currentData = null;
         var remoteHistory = null;
         var selectedVoiceIdx = 0;
@@ -613,16 +664,43 @@
         var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w1280') || posterUrl;
         var runtimeMinutes = (movie.episode_run_time && movie.episode_run_time[0]) || movie.runtime || 0;
 
-        function updateControllerCollection(focusTarget) {
-            if (typeof scroll.height === 'function') scroll.height();
-            Lampa.Controller.collectionSet(scroll.render());
-            var target = focusTarget || lastFocused || scroll.render().find('.selector').first()[0] || false;
-            Lampa.Controller.collectionFocus(target, scroll.render());
+        function findElementByFocusKey(key) {
+            if (!key) return null;
+            var items = scroll.render().find('.selector');
+            for (var i = 0; i < items.length; i++) {
+                if (items[i].getAttribute('data-focus-key') === key) {
+                    return items[i];
+                }
+            }
+            return null;
         }
 
-        function bindSelectorEvents(el, onActivate) {
+        function updateControllerCollection(focusTarget) {
+            if (typeof scroll.height === 'function') scroll.height();
+            var rootEl = scroll.render()[0];
+            Lampa.Controller.collectionSet(scroll.render());
+            var target = focusTarget
+                || findElementByFocusKey(lastFocusKey)
+                || (lastFocused && rootEl && rootEl.contains(lastFocused) ? lastFocused : null)
+                || scroll.render().find('.selector').first()[0]
+                || false;
+            if (target) {
+                lastFocused = target;
+                if (target.getAttribute && target.getAttribute('data-focus-key')) {
+                    lastFocusKey = target.getAttribute('data-focus-key');
+                }
+            }
+            Lampa.Controller.collectionFocus(target, scroll.render());
+            if (target) {
+                scroll.update($(target), true);
+            }
+        }
+
+        function bindSelectorEvents(el, onActivate, focusKey) {
+            if (focusKey) el.attr('data-focus-key', focusKey);
             el.on('hover:focus', function () {
                 lastFocused = el[0];
+                if (focusKey) lastFocusKey = focusKey;
                 scroll.update(el, true);
             });
             el.on('hover:enter click', function () {
@@ -706,6 +784,7 @@
                 onSelect: function (item) {
                     selectedVoiceIdx = item.index;
                     selectedSeasonIdx = 0;
+                    lastFocusKey = 'source';
                     lastFocused = null;
                     renderContent();
                     Lampa.Controller.toggle('content');
@@ -736,6 +815,7 @@
                 items: items,
                 onSelect: function (item) {
                     selectedSeasonIdx = item.index;
+                    lastFocusKey = 'season:' + item.index;
                     lastFocused = null;
                     renderContent();
                     Lampa.Controller.toggle('content');
@@ -878,6 +958,7 @@
                                     syncNativeLampaHistory(created.id, true);
                                     fetchRemoteMediaHistory(function () {
                                         if (currentData) applySavedVoiceAndSeason(currentData);
+                                        lastFocusKey = 'profile';
                                         lastFocused = null;
                                         renderContent();
                                         Lampa.Controller.toggle('content');
@@ -930,6 +1011,7 @@
                         syncNativeLampaHistory(item.profileId, true);
                         fetchRemoteMediaHistory(function () {
                             if (currentData) applySavedVoiceAndSeason(currentData);
+                            lastFocusKey = 'profile';
                             lastFocused = null;
                             renderContent();
                             Lampa.Controller.toggle('content');
@@ -948,7 +1030,7 @@
             var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
                 'Джерело: ' + [meta.source, meta.quality].filter(Boolean).join(' · ')
             );
-            bindSelectorEvents(sourceBtn, openSourceDrawer);
+            bindSelectorEvents(sourceBtn, openSourceDrawer, 'source');
             controlsEl.append(sourceBtn);
 
             var prof = getActiveProfileInfo();
@@ -960,7 +1042,7 @@
                     .text(letter)
             );
             profBtn.append($('<span></span>').text('Профіль: ' + prof.name));
-            bindSelectorEvents(profBtn, openProfileDrawer);
+            bindSelectorEvents(profBtn, openProfileDrawer, 'profile');
             controlsEl.append(profBtn);
         }
 
@@ -973,17 +1055,25 @@
                 ? remoteHistory.progress[itemKey].percent
                 : 0;
             var progress = getWatchProgress(watchKey, tlHash, remotePct);
+            var watched = progress >= 85;
 
             var wrap = $('<div class="ua-local-movie-wrap"></div>');
             var card = $('<div class="ua-local-movie-card selector"></div>');
+            if (watched) card.addClass('is-watched');
             var thumb = $('<div class="ua-local-thumb"></div>');
             if (backdropUrl) {
                 thumb.css('background-image', 'url("' + backdropUrl + '")');
             }
             thumb.append('<div class="ua-local-play-circle">▶</div>');
 
+            if (watched) {
+                thumb.append('<div class="ua-local-ep-watched">✓ Переглянуто</div>');
+            } else if (progress > 0) {
+                thumb.append($('<div class="ua-local-ep-inprogress"></div>').text(progress + '%'));
+            }
+
             if (progress > 0) {
-                var movieFillCls = progress >= 85 ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
+                var movieFillCls = watched ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
                 thumb.append(
                     '<div class="ua-local-progress"><div class="' + movieFillCls + '" style="width:' +
                         progress +
@@ -1004,6 +1094,57 @@
                 )
             );
 
+            card.on('hover:long', function () {
+                lastFocusKey = 'movie';
+                var nextPct = watched ? 0 : 100;
+                var actionLabel = watched ? 'Зняти позначку перегляду' : 'Позначити переглянутим ✓';
+                Lampa.Select.show({
+                    title: movieTitle,
+                    items: [{ title: actionLabel, value: nextPct }],
+                    onSelect: function (chosen) {
+                        var pct = chosen.value;
+                        markWatched(watchKey, pct);
+                        if (Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
+                            try {
+                                Lampa.Timeline.update({ hash: tlHash, time: 0, duration: 0, percent: pct });
+                            } catch (err) {}
+                        }
+                        if (!remoteHistory) remoteHistory = { progress: {} };
+                        if (!remoteHistory.progress) remoteHistory.progress = {};
+                        remoteHistory.progress[itemKey] = {
+                            time: 0,
+                            duration: 0,
+                            percent: pct,
+                            updated_at: Date.now() / 1000
+                        };
+                        sendProgressToServer(getActiveProfileId(), {
+                            media_id: mediaId,
+                            media_type: 'movie',
+                            item_key: itemKey,
+                            time: 0,
+                            duration: 0,
+                            percent: pct,
+                            title: movieTitle,
+                            original_title: originalTitle,
+                            year: movieYear,
+                            poster_path: movie.poster_path || '',
+                            backdrop_path: movie.backdrop_path || '',
+                            last_voice: activeVoice.name,
+                            last_season: '',
+                            last_episode: '',
+                            movie_card: compactCard
+                        });
+                        lastFocusKey = 'movie';
+                        lastFocused = null;
+                        renderContent();
+                        Lampa.Controller.toggle('content');
+                    },
+                    onBack: function () {
+                        Lampa.Controller.toggle('content');
+                    }
+                });
+            });
+
             bindSelectorEvents(card, function () {
                 var external = isExternalPlayer();
                 var startPct = external ? 100 : progress;
@@ -1023,7 +1164,7 @@
                 if (subs) playPayload.subtitles = subs;
                 Lampa.Player.play(playPayload);
                 if (external) renderContent();
-            });
+            }, 'movie');
 
             wrap.append(card);
             bodyEl.append(wrap);
@@ -1064,10 +1205,11 @@
 
                     bindSelectorEvents(sBtn, function () {
                         selectedSeasonIdx = sIdx;
+                        lastFocusKey = 'season:' + sIdx;
                         lastFocused = null;
                         saveLastState(movie, activeVoice.name, season.name);
                         renderContent();
-                    });
+                    }, 'season:' + sIdx);
 
                     seasonsRow.append(sBtn);
                 });
@@ -1137,7 +1279,9 @@
                 card.append($('<div class="ua-local-card-title"></div>').text(ep.name));
                 card.append($('<div class="ua-local-card-sub"></div>').text(subParts.join(' · ')));
 
+                var epFocusKey = 'ep:' + epItemKey;
                 card.on('hover:long', function () {
+                    lastFocusKey = epFocusKey;
                     var nextPct = watched ? 0 : 100;
                     var actionLabel = watched ? 'Зняти позначку перегляду' : 'Позначити переглянутою ✓';
                     Lampa.Select.show({
@@ -1151,14 +1295,14 @@
                                     Lampa.Timeline.update({ hash: epHash, time: 0, duration: 0, percent: pct });
                                 } catch (err) {}
                             }
-                            if (remoteHistory && remoteHistory.progress) {
-                                remoteHistory.progress[epItemKey] = {
-                                    time: 0,
-                                    duration: 0,
-                                    percent: pct,
-                                    updated_at: Date.now() / 1000
-                                };
-                            }
+                            if (!remoteHistory) remoteHistory = { progress: {} };
+                            if (!remoteHistory.progress) remoteHistory.progress = {};
+                            remoteHistory.progress[epItemKey] = {
+                                time: 0,
+                                duration: 0,
+                                percent: pct,
+                                updated_at: Date.now() / 1000
+                            };
                             sendProgressToServer(getActiveProfileId(), {
                                 media_id: mediaId,
                                 media_type: 'tv',
@@ -1176,6 +1320,8 @@
                                 last_episode: ep.name,
                                 movie_card: compactCard
                             });
+                            lastFocusKey = epFocusKey;
+                            lastFocused = null;
                             renderContent();
                             Lampa.Controller.toggle('content');
                         },
@@ -1278,7 +1424,7 @@
                     Lampa.Player.play(playlist[epIdx]);
                     Lampa.Player.playlist(playlist);
                     if (external) renderContent();
-                });
+                }, epFocusKey);
 
                 grid.append(card);
             });
@@ -1294,7 +1440,7 @@
             if (!currentData || !currentData.voices || !currentData.voices.length) {
                 var emptyEl = $('<div class="ua-local-status">На жаль, українські джерела не знайдено.</div>');
                 var retryBtn = $('<div class="ua-local-pill-btn selector">Спробувати ще раз</div>');
-                bindSelectorEvents(retryBtn, loadData);
+                bindSelectorEvents(retryBtn, loadData, 'retry');
                 bodyEl.append(emptyEl, retryBtn);
                 updateControllerCollection(retryBtn[0]);
                 return;
@@ -1333,6 +1479,7 @@
                 function (response) {
                     currentData = response;
                     applySavedVoiceAndSeason(response);
+                    lastFocusKey = '';
                     lastFocused = null;
                     renderContent();
                 },
@@ -1341,7 +1488,7 @@
                     bodyEl.empty();
                     var errEl = $('<div class="ua-local-status">Помилка з\'єднання з сервером пошуку.</div>');
                     var retryBtn = $('<div class="ua-local-pill-btn selector">Повторити</div>');
-                    bindSelectorEvents(retryBtn, loadData);
+                    bindSelectorEvents(retryBtn, loadData, 'retry');
                     bodyEl.append(errEl, retryBtn);
                     updateControllerCollection(retryBtn[0]);
                 }
