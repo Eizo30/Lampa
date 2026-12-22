@@ -1,16 +1,20 @@
 import asyncio
+from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 import re
 import time
 from typing import Literal, Optional
 
+from curl_cffi.requests import AsyncSession
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+import httpx
+from pydantic import TypeAdapter
 
-from app.cache import TTLCache
+from app.cache import PersistentTTLCache
 from app.config import Settings, get_settings
-from app.models import MovieResponse, MovieVoice, SearchResponse, TvResponse, TvVoice
+from app.models import MovieResponse, MovieVoice, SearchResponse, Season, TvResponse, TvVoice
 from app.parsers import (
     BaseParser,
     EneyidaParser,
@@ -32,20 +36,64 @@ logger = logging.getLogger("lampa_ua_local")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PLUGIN_JS_PATH = STATIC_DIR / "plugin.js"
 
-search_cache: TTLCache[SearchResponse] = TTLCache(
+_search_response_adapter: TypeAdapter[SearchResponse] = TypeAdapter(SearchResponse)
+_seasons_list_adapter: TypeAdapter[list[Season]] = TypeAdapter(list[Season])
+
+search_cache: PersistentTTLCache[SearchResponse] = PersistentTTLCache(
+    namespace="search",
+    serializer=lambda value: _search_response_adapter.dump_json(value).decode("utf-8"),
+    deserializer=lambda raw: _search_response_adapter.validate_json(raw),
     ttl_seconds=settings.cache_ttl_seconds,
     max_items=settings.cache_max_items,
+    db_path=settings.cache_db_path,
 )
-episode_cache: TTLCache[MovieResponse] = TTLCache(
+episode_cache: PersistentTTLCache[MovieResponse] = PersistentTTLCache(
+    namespace="episode",
+    serializer=lambda value: value.model_dump_json(),
+    deserializer=lambda raw: MovieResponse.model_validate_json(raw),
     ttl_seconds=settings.cache_ttl_seconds,
     max_items=settings.cache_max_items,
+    db_path=settings.cache_db_path,
+)
+tv_meta_cache: PersistentTTLCache[list[Season]] = PersistentTTLCache(
+    namespace="tv_meta",
+    serializer=lambda value: _seasons_list_adapter.dump_json(value).decode("utf-8"),
+    deserializer=lambda raw: _seasons_list_adapter.validate_json(raw),
+    ttl_seconds=settings.meta_cache_ttl_seconds,
+    max_items=settings.cache_max_items,
+    db_path=settings.cache_db_path,
 )
 _search_locks: dict[str, asyncio.Lock] = {}
+
+_shared_curl_session: Optional[AsyncSession] = None
+_shared_httpx_client: Optional[httpx.AsyncClient] = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize and cleanly shut down pooled HTTP clients."""
+    global _shared_curl_session, _shared_httpx_client
+    _shared_curl_session = AsyncSession(impersonate="chrome")
+    _shared_httpx_client = httpx.AsyncClient(
+        follow_redirects=True,
+        limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+    )
+    try:
+        yield
+    finally:
+        if _shared_curl_session is not None:
+            await _shared_curl_session.close()
+            _shared_curl_session = None
+        if _shared_httpx_client is not None:
+            await _shared_httpx_client.aclose()
+            _shared_httpx_client = None
+
 
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
     description="Self-hosted Ukrainian media search backend and Lampa plugin.",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -153,6 +201,21 @@ def _enrich_tv_voices_with_metadata(
                     ep.runtime = ep_runtime
 
 
+async def _run_provider_with_timeout(
+    parser: BaseParser,
+    coro,
+    timeout_seconds: float,
+) -> SearchResponse | BaseException:
+    try:
+        return await asyncio.wait_for(coro, timeout=timeout_seconds)
+    except asyncio.TimeoutError:
+        logger.warning("Provider %s timed out after %.1fs", parser.name, timeout_seconds)
+        return asyncio.TimeoutError(f"{parser.name} exceeded {timeout_seconds:.1f}s")
+    except Exception as exc:
+        logger.warning("Provider %s failed: %s", parser.name, exc)
+        return exc
+
+
 async def _search_all_providers(
     cfg: Settings,
     title: str,
@@ -161,31 +224,35 @@ async def _search_all_providers(
     tmdb_id: Optional[str] = None,
     imdb_id: Optional[str] = None,
 ) -> SearchResponse:
-    """Query UAFilms (if key configured) and local providers concurrently and merge results."""
+    """Query UAFilms (if key configured) and local providers concurrently with hard timeouts."""
     parsers: list[BaseParser] = []
     if cfg.uafilms_api_key:
-        parsers.append(UafilmsParser(cfg))
+        parsers.append(
+            UafilmsParser(cfg, client=_shared_httpx_client, meta_cache=tv_meta_cache)
+        )
     parsers.extend([
-        EneyidaParser(cfg),
-        UaflixParser(cfg),
-        UaserialsParser(cfg),
+        EneyidaParser(cfg, client=_shared_curl_session),
+        UaflixParser(cfg, client=_shared_curl_session),
+        UaserialsParser(cfg, client=_shared_curl_session),
     ])
 
-    tasks = [
-        p.search(title, year, media_type, tmdb_id=tmdb_id, imdb_id=imdb_id)
-        if isinstance(p, UafilmsParser)
-        else p.search(title, year, media_type)
-        for p in parsers
-    ]
-    responses = await asyncio.gather(*tasks, return_exceptions=True)
+    tasks = []
+    for p in parsers:
+        if isinstance(p, UafilmsParser):
+            coro = p.search(title, year, media_type, tmdb_id=tmdb_id, imdb_id=imdb_id)
+            timeout_s = cfg.uafilms_sse_deadline_seconds + 3.0
+        else:
+            coro = p.search(title, year, media_type)
+            timeout_s = cfg.provider_timeout_seconds
+        tasks.append(_run_provider_with_timeout(p, coro, timeout_s))
+
+    responses = await asyncio.gather(*tasks)
 
     if media_type == "movie":
         merged_movie: list[MovieVoice] = []
         seen_urls: set[str] = set()
         for parser, resp in zip(parsers, responses):
-            if isinstance(resp, Exception) or not isinstance(resp, MovieResponse):
-                if isinstance(resp, Exception):
-                    logger.warning("Provider %s failed: %s", parser.name, resp)
+            if isinstance(resp, BaseException) or not isinstance(resp, MovieResponse):
                 continue
             for v in resp.voices:
                 if v.url not in seen_urls:
@@ -198,9 +265,7 @@ async def _search_all_providers(
     merged_tv: list[TvVoice] = []
     uafilms_seasons = []
     for parser, resp in zip(parsers, responses):
-        if isinstance(resp, Exception) or not isinstance(resp, TvResponse):
-            if isinstance(resp, Exception):
-                logger.warning("Provider %s failed: %s", parser.name, resp)
+        if isinstance(resp, BaseException) or not isinstance(resp, TvResponse):
             continue
         if isinstance(parser, UafilmsParser) and resp.voices:
             uafilms_seasons = resp.voices[0].seasons
@@ -214,15 +279,16 @@ async def _search_all_providers(
 
 
 def _build_single_parser(cfg: Settings) -> BaseParser:
+    if cfg.parser_provider == "uafilms":
+        return UafilmsParser(cfg, client=_shared_httpx_client, meta_cache=tv_meta_cache)
     mapping: dict[str, type[BaseParser]] = {
-        "uafilms": UafilmsParser,
         "eneyida": EneyidaParser,
         "uaflix": UaflixParser,
         "uaserials": UaserialsParser,
         "uakino": UakinoParser,
     }
     parser_cls = mapping.get(cfg.parser_provider, EneyidaParser)
-    return parser_cls(cfg)
+    return parser_cls(cfg, client=_shared_curl_session)
 
 
 @app.get("/search", response_model=SearchResponse)
@@ -318,7 +384,9 @@ async def resolve_tv_episode(
     if cached is not None:
         return MovieResponse(voices=_pick_matching_voice(cached.voices, voice))
 
-    voices = await UafilmsParser(cfg).resolve_tv_episode(media_id, season, episode)
+    voices = await UafilmsParser(
+        cfg, client=_shared_httpx_client, meta_cache=tv_meta_cache
+    ).resolve_tv_episode(media_id, season, episode)
     resp = MovieResponse(voices=voices)
     if voices:
         await episode_cache.set(cache_key, resp)

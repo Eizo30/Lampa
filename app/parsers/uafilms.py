@@ -28,9 +28,15 @@ class UafilmsParser(BaseParser):
 
     name = "uafilms"
 
-    def __init__(self, settings: Settings, client: Optional[httpx.AsyncClient] = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        client: Optional[httpx.AsyncClient] = None,
+        meta_cache: Optional[Any] = None,
+    ) -> None:
         super().__init__(settings, client=None)
         self._httpx_client = client
+        self._meta_cache = meta_cache
 
     @property
     def api_base(self) -> str:
@@ -247,16 +253,29 @@ class UafilmsParser(BaseParser):
         self,
         path: str,
         params: Optional[dict[str, Any]] = None,
-        deadline_seconds: float = 10.0,
+        deadline_seconds: Optional[float] = None,
+        grace_seconds: Optional[float] = None,
     ) -> tuple[list[dict[str, Any]], list[Subtitle]]:
-        """Stream SSE events up to deadline_seconds and collect OMSS sources with per-provider subtitles."""
+        """Stream SSE events with a smart grace window after the first source arrives."""
+        effective_deadline = (
+            deadline_seconds
+            if deadline_seconds is not None
+            else self.settings.uafilms_sse_deadline_seconds
+        )
+        effective_grace = (
+            grace_seconds
+            if grace_seconds is not None
+            else self.settings.uafilms_sse_grace_seconds
+        )
+
         url = f"{self.api_base}{path}"
         merged_params = dict(params or {})
         merged_params["sse"] = "1"
         collected: list[dict[str, Any]] = []
         subtitles: list[Subtitle] = []
         seen_sub_urls: set[str] = set()
-        deadline = time.monotonic() + deadline_seconds
+        deadline = time.monotonic() + effective_deadline
+        grace_started = False
 
         def _append_untagged_subtitle(sub: Subtitle) -> None:
             if sub.url not in seen_sub_urls:
@@ -264,12 +283,13 @@ class UafilmsParser(BaseParser):
                 subtitles.append(sub)
 
         async def _consume(client: httpx.AsyncClient) -> None:
+            nonlocal deadline, grace_started
             async with client.stream(
                 "GET",
                 url,
                 headers=self._api_headers(),
                 params=merged_params,
-                timeout=httpx.Timeout(deadline_seconds + 2.0, read=deadline_seconds),
+                timeout=httpx.Timeout(effective_deadline + 2.0, read=effective_deadline),
             ) as resp:
                 if resp.status_code >= 400:
                     logger.warning("[%s] SSE HTTP %s for %s", self.name, resp.status_code, path)
@@ -298,12 +318,46 @@ class UafilmsParser(BaseParser):
                                 _append_untagged_subtitle(sub)
                     return
 
-                async for line in resp.aiter_lines():
-                    if time.monotonic() >= deadline:
+                current_event = ""
+                line_iter = resp.aiter_lines()
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        logger.info(
+                            "[%s] SSE %s window reached for %s (collected %d sources)",
+                            self.name,
+                            "grace" if grace_started else "deadline",
+                            path,
+                            len(collected),
+                        )
                         break
-                    if not line or not line.startswith("data:"):
+
+                    try:
+                        line = await asyncio.wait_for(anext(line_iter), timeout=remaining)
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        logger.info(
+                            "[%s] SSE %s window reached for %s (collected %d sources)",
+                            self.name,
+                            "grace" if grace_started else "deadline",
+                            path,
+                            len(collected),
+                        )
+                        break
+
+                    if not line:
+                        current_event = ""
                         continue
+                    if line.startswith("event:"):
+                        current_event = line[6:].strip().lower()
+                        continue
+                    if not line.startswith("data:"):
+                        continue
+
                     raw_json = line[5:].strip()
+                    if current_event == "complete":
+                        break
                     if not raw_json or raw_json == "[DONE]":
                         continue
                     try:
@@ -329,21 +383,24 @@ class UafilmsParser(BaseParser):
                             src_copy = dict(raw_src)
                             src_copy["_subtitles"] = list(event_subs)
                             collected.append(src_copy)
+                        if not grace_started:
+                            grace_started = True
+                            deadline = min(deadline, time.monotonic() + effective_grace)
                     elif event_subs:
                         for sub in event_subs:
                             _append_untagged_subtitle(sub)
 
         try:
             if self._httpx_client is not None:
-                await asyncio.wait_for(_consume(self._httpx_client), timeout=deadline_seconds)
+                await asyncio.wait_for(_consume(self._httpx_client), timeout=effective_deadline + 0.5)
             else:
                 async with httpx.AsyncClient(follow_redirects=True) as client:
-                    await asyncio.wait_for(_consume(client), timeout=deadline_seconds)
+                    await asyncio.wait_for(_consume(client), timeout=effective_deadline + 0.5)
         except asyncio.TimeoutError:
             logger.info(
                 "[%s] SSE deadline %.1fs reached for %s (collected %d sources)",
                 self.name,
-                deadline_seconds,
+                effective_deadline,
                 path,
                 len(collected),
             )
@@ -356,7 +413,13 @@ class UafilmsParser(BaseParser):
         self,
         media_id: str,
     ) -> list[Season]:
-        """Fetch TMDB-backed seasons and episode metadata (titles, stills, runtime) from UAFilms."""
+        """Fetch TMDB-backed seasons and episode metadata (cached 24h when meta_cache is set)."""
+        cache_key = f"tv_meta:{media_id}"
+        if self._meta_cache is not None:
+            cached = await self._meta_cache.get(cache_key)
+            if cached is not None:
+                return cached
+
         details = await self._api_get("/api/details", params={"id": media_id, "type": "tv"})
         seasons_meta = (details or {}).get("seasons")
         raw_total = (
@@ -412,6 +475,9 @@ class UafilmsParser(BaseParser):
             if episodes:
                 seasons.append(Season(name=season_title, episodes=episodes))
 
+        if seasons and self._meta_cache is not None:
+            await self._meta_cache.set(cache_key, seasons)
+
         return seasons
 
     async def search(
@@ -435,13 +501,19 @@ class UafilmsParser(BaseParser):
             sources, subtitles = await self._api_get_sse_sources(
                 f"/v1/movies/{media_id}",
                 params={"platform": "web"},
-                deadline_seconds=10.0,
+                deadline_seconds=self.settings.uafilms_sse_deadline_seconds,
+                grace_seconds=self.settings.uafilms_sse_grace_seconds,
             )
             return MovieResponse(voices=self._map_sources_to_voices({"sources": sources}, subtitles=subtitles))
 
         seasons, first_ep_voices = await asyncio.gather(
             self.fetch_tv_metadata(media_id),
-            self.resolve_tv_episode(media_id, 1, 1, deadline_seconds=8.0),
+            self.resolve_tv_episode(
+                media_id,
+                1,
+                1,
+                deadline_seconds=self.settings.uafilms_sse_deadline_seconds,
+            ),
         )
         if not seasons:
             return TvResponse(voices=[])
@@ -487,7 +559,8 @@ class UafilmsParser(BaseParser):
         media_id: str,
         season: int,
         episode: int,
-        deadline_seconds: float = 10.0,
+        deadline_seconds: Optional[float] = None,
+        grace_seconds: Optional[float] = None,
     ) -> list[MovieVoice]:
         """Resolve stream sources for a specific TV episode on demand via SSE."""
         if not self.settings.uafilms_api_key:
@@ -496,5 +569,6 @@ class UafilmsParser(BaseParser):
             f"/v1/tv/{media_id}/seasons/{season}/episodes/{episode}",
             params={"platform": "web"},
             deadline_seconds=deadline_seconds,
+            grace_seconds=grace_seconds,
         )
         return self._map_sources_to_voices({"sources": sources}, subtitles=subtitles)

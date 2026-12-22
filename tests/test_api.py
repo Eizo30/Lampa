@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import logging
+import time
 from types import SimpleNamespace
 
 from bs4 import BeautifulSoup
@@ -10,9 +11,10 @@ from cryptography.hazmat.primitives import padding as sym_padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from fastapi.testclient import TestClient
 
+from app.cache import PersistentTTLCache
 from app.config import Settings, get_settings
 from app.main import _enrich_tv_voices_with_metadata, _pick_matching_voice, app, search_cache
-from app.models import Episode, MovieVoice, Season, Subtitle, TvVoice
+from app.models import Episode, MovieResponse, MovieVoice, Season, Subtitle, TvVoice
 from app.parsers.base import BaseParser
 from app.parsers.cdn import (
     decode_tortuga,
@@ -52,6 +54,8 @@ def test_plugin_js_dynamic_api_url() -> None:
     assert "__PLUGIN_TITLE__" not in resp.text
     assert "var API_URL = 'http://192.168.1.50:8000';" in resp.text
     assert "var PLUGIN_TITLE = 'Дивитись UA';" in resp.text
+    assert "buildSearchUrl" in resp.text
+    assert "prefetchMovie" in resp.text
     assert "Lampa.Component.add('ua_local'" in resp.text
 
 
@@ -392,3 +396,111 @@ def test_uafilms_per_provider_subtitle_attribution() -> None:
     assert by_provider2["Sniplyo"] == []
     assert len(by_provider2["ZetVideo"]) == 1
     assert by_provider2["ZetVideo"][0].url == zet_sub.url
+
+
+def test_persistent_ttl_cache_disk_persistence_and_expiry(tmp_path) -> None:
+    db_file = str(tmp_path / "cache.db")
+    cache1 = PersistentTTLCache[MovieResponse](
+        namespace="test_ns",
+        serializer=lambda v: v.model_dump_json(),
+        deserializer=lambda raw: MovieResponse.model_validate_json(raw),
+        ttl_seconds=60,
+        db_path=db_file,
+    )
+    sample = MovieResponse(voices=[MovieVoice(name="UA", url="https://example.com/v.m3u8")])
+    asyncio.run(cache1.set("k1", sample))
+
+    # Separate instance simulates server restart
+    cache2 = PersistentTTLCache[MovieResponse](
+        namespace="test_ns",
+        serializer=lambda v: v.model_dump_json(),
+        deserializer=lambda raw: MovieResponse.model_validate_json(raw),
+        ttl_seconds=60,
+        db_path=db_file,
+    )
+    loaded = asyncio.run(cache2.get("k1"))
+    assert loaded == sample
+
+    # Verify TTL expiration deletes stale entries
+    import sqlite3
+
+    conn = sqlite3.connect(db_file)
+    conn.execute("UPDATE cache_entries SET expires_at = ? WHERE key = ?", (time.time() - 10, "k1"))
+    conn.commit()
+    conn.close()
+
+    cache3 = PersistentTTLCache[MovieResponse](
+        namespace="test_ns",
+        serializer=lambda v: v.model_dump_json(),
+        deserializer=lambda raw: MovieResponse.model_validate_json(raw),
+        ttl_seconds=60,
+        db_path=db_file,
+    )
+    assert asyncio.run(cache3.get("k1")) is None
+
+
+def test_uafilms_sse_grace_window_and_complete_exit() -> None:
+    class FakeStreamResp:
+        def __init__(self, lines, hang_after_lines: bool = False):
+            self.status_code = 200
+            self.headers = {"content-type": "text/event-stream"}
+            self._lines = lines
+            self._hang = hang_after_lines
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def aiter_lines(self):
+            for line in self._lines:
+                yield line
+            if self._hang:
+                await asyncio.sleep(5.0)
+
+    class FakeClient:
+        def __init__(self, lines, hang_after_lines: bool = False):
+            self._lines = lines
+            self._hang = hang_after_lines
+
+        def stream(self, *args, **kwargs):
+            return FakeStreamResp(self._lines, hang_after_lines=self._hang)
+
+    # 1. Grace window stops early even when stream hangs after first source
+    hang_lines = [
+        "event: provider",
+        'data: {"provider":"ashdi","sources":[{"url":"https://a.m3u8","provider":{"id":"ashdi","name":"Ashdi"}}]}',
+        "",
+    ]
+    parser_grace = UafilmsParser(
+        Settings(_env_file=None, uafilms_api_key="test"),
+        client=FakeClient(hang_lines, hang_after_lines=True),
+    )
+    t0 = time.monotonic()
+    sources, _ = asyncio.run(
+        parser_grace._api_get_sse_sources("/v1/movies/1", deadline_seconds=3.0, grace_seconds=0.15)
+    )
+    elapsed = time.monotonic() - t0
+    assert len(sources) == 1
+    assert elapsed < 1.0
+
+    # 2. Early exit on `event: complete` even if TCP stream stays open
+    complete_lines = [
+        "event: provider",
+        'data: {"provider":"zetvideo","sources":[{"url":"https://z.m3u8","provider":{"id":"zetvideo","name":"ZetVideo"}}]}',
+        "",
+        "event: complete",
+        'data: {"total":1}',
+    ]
+    parser_done = UafilmsParser(
+        Settings(_env_file=None, uafilms_api_key="test"),
+        client=FakeClient(complete_lines, hang_after_lines=True),
+    )
+    t1 = time.monotonic()
+    sources2, _ = asyncio.run(
+        parser_done._api_get_sse_sources("/v1/movies/1", deadline_seconds=3.0, grace_seconds=2.0)
+    )
+    elapsed2 = time.monotonic() - t1
+    assert len(sources2) == 1
+    assert elapsed2 < 0.5

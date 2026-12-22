@@ -30,8 +30,13 @@ class Settings(BaseSettings):
 
     # HTTP client & caching settings
     http_timeout_seconds: float = 12.0
-    cache_ttl_seconds: int = 1200  # 20 minutes
+    provider_timeout_seconds: float = 7.0
+    uafilms_sse_deadline_seconds: float = 8.0
+    uafilms_sse_grace_seconds: float = 2.0
+    cache_ttl_seconds: int = 3600  # 1 hour
+    meta_cache_ttl_seconds: int = 86400  # 24 hours
     cache_max_items: int = 512
+    cache_db_path: str = "data/cache.db"
 
     # Configurable parser domains (easy to update when mirrors change)
     uakino_domain: str = Field(

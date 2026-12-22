@@ -9,6 +9,7 @@
     var PLUGIN_TITLE = '__PLUGIN_TITLE__';
     var STORAGE_WATCHED_KEY = 'ua_local_watched_v1';
     var STORAGE_LAST_KEY = 'ua_local_last_v1';
+    var prefetchedUrls = {};
 
     function injectStyles() {
         if (document.getElementById('ua-local-styles')) return;
@@ -163,6 +164,33 @@
         if (!movie) return '';
         var dateStr = movie.release_date || movie.first_air_date || '';
         return dateStr ? String(dateStr).slice(0, 4) : '';
+    }
+
+    function buildSearchUrl(movie) {
+        var title = resolveMovieTitle(movie);
+        if (!title) return '';
+        var mType = resolveMediaType(movie);
+        var year = resolveMovieYear(movie);
+        return (
+            API_URL +
+            '/search?title=' + encodeURIComponent(title) +
+            '&type=' + encodeURIComponent(mType) +
+            (year ? '&year=' + encodeURIComponent(year) : '') +
+            (movie && movie.id ? '&tmdb_id=' + encodeURIComponent(movie.id) : '') +
+            (movie && movie.imdb_id ? '&imdb_id=' + encodeURIComponent(movie.imdb_id) : '')
+        );
+    }
+
+    function prefetchMovie(movie) {
+        var url = buildSearchUrl(movie);
+        if (!url || prefetchedUrls[url]) return;
+        prefetchedUrls[url] = true;
+
+        if (typeof window.fetch === 'function') {
+            window.fetch(url).catch(function () {});
+        } else {
+            new Lampa.Reguest().silent(url, function () {}, function () {});
+        }
     }
 
     function resolveImageUrl(path, size) {
@@ -647,13 +675,7 @@
             controlsEl.empty();
             bodyEl.html('<div class="ua-local-status">Пошук українських джерел...</div>');
 
-            var queryUrl =
-                API_URL +
-                '/search?title=' + encodeURIComponent(movieTitle) +
-                '&type=' + encodeURIComponent(mediaType) +
-                (movieYear ? '&year=' + encodeURIComponent(movieYear) : '') +
-                (movie.id ? '&tmdb_id=' + encodeURIComponent(movie.id) : '') +
-                (movie.imdb_id ? '&imdb_id=' + encodeURIComponent(movie.imdb_id) : '');
+            var queryUrl = buildSearchUrl(movie);
 
             network.silent(
                 queryUrl,
@@ -787,6 +809,10 @@
                 if (buttonsContainer.length) {
                     buttonsContainer.prepend(btn);
                 }
+            }
+
+            if (e.data && e.data.movie) {
+                prefetchMovie(e.data.movie);
             }
         });
     }
