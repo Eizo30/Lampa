@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import time
 from typing import Literal, Optional
+from urllib.parse import quote, urljoin, urlsplit
 
 from curl_cffi.requests import AsyncSession
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -407,3 +408,149 @@ async def resolve_tv_episode(
     if voices:
         await episode_cache.set(cache_key, resp)
     return MovieResponse(voices=_pick_matching_voice(voices, voice))
+
+
+def _is_http_url(value: str) -> bool:
+    return value.startswith(("http://", "https://"))
+
+
+def _inject_subtitles_into_m3u8(
+    manifest: str,
+    base_manifest_url: str,
+    sub_entries: list[tuple[str, str, str]],
+    proxy_base_url: str,
+) -> str:
+    """Inject external WebVTT subtitle tracks as #EXT-X-MEDIA:TYPE=SUBTITLES into an HLS manifest."""
+    raw_lines = manifest.splitlines()
+    resolved_lines: list[str] = []
+    for line in raw_lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            resolved_lines.append(urljoin(base_manifest_url, stripped))
+        else:
+            resolved_lines.append(line)
+
+    if not sub_entries:
+        return "\n".join(resolved_lines) + "\n"
+
+    if any("TYPE=SUBTITLES" in line.upper() for line in resolved_lines):
+        return "\n".join(resolved_lines) + "\n"
+
+    media_lines: list[str] = []
+    for idx, (sub_url, sub_label, sub_lang) in enumerate(sub_entries):
+        safe_label = sub_label.replace('"', "'").replace("\n", " ").replace("\r", " ").strip() or "Українські"
+        safe_lang = sub_lang.replace('"', "").strip() or "uk"
+        default_flag = "YES" if idx == 0 else "NO"
+        sub_playlist_uri = f"{proxy_base_url}/proxy/subs.m3u8?url={quote(sub_url, safe='')}"
+        media_lines.append(
+            f'#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="{safe_label}",'
+            f'DEFAULT={default_flag},AUTOSELECT=YES,LANGUAGE="{safe_lang}",URI="{sub_playlist_uri}"'
+        )
+
+    is_master = any(line.strip().startswith("#EXT-X-STREAM-INF:") for line in resolved_lines)
+    if not is_master:
+        wrapped = [
+            "#EXTM3U",
+            *media_lines,
+            '#EXT-X-STREAM-INF:BANDWIDTH=2500000,SUBTITLES="subs"',
+            base_manifest_url,
+        ]
+        return "\n".join(wrapped) + "\n"
+
+    output_lines: list[str] = []
+    inserted_media = False
+    for line in resolved_lines:
+        stripped = line.strip()
+        if stripped.startswith("#EXT-X-STREAM-INF:") and "SUBTITLES=" not in stripped.upper():
+            output_lines.append(f'{line},SUBTITLES="subs"')
+        else:
+            output_lines.append(line)
+
+        if not inserted_media and stripped == "#EXTM3U":
+            output_lines.extend(media_lines)
+            inserted_media = True
+
+    if not inserted_media:
+        output_lines = ["#EXTM3U", *media_lines, *output_lines]
+
+    return "\n".join(output_lines) + "\n"
+
+
+@app.get("/proxy/subs.m3u8")
+async def proxy_subs_m3u8(
+    url: str = Query(..., min_length=1, description="Direct WebVTT subtitle URL"),
+) -> Response:
+    """Wrap a single WebVTT subtitle file as a VOD HLS subtitle playlist."""
+    clean_url = url.strip()
+    if not _is_http_url(clean_url):
+        raise HTTPException(status_code=400, detail="Subtitle URL must use http or https")
+
+    playlist = "\n".join([
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        "#EXT-X-TARGETDURATION:10800",
+        "#EXT-X-MEDIA-SEQUENCE:0",
+        "#EXT-X-PLAYLIST-TYPE:VOD",
+        "#EXTINF:10800.0,",
+        clean_url,
+        "#EXT-X-ENDLIST",
+        "",
+    ])
+    return Response(
+        content=playlist,
+        media_type="application/vnd.apple.mpegurl",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/proxy/master.m3u8")
+async def proxy_master_m3u8(
+    request: Request,
+    url: str = Query(..., min_length=1, description="Source HLS manifest URL"),
+    sub: list[str] = Query(default=[], description="External subtitle URLs"),
+    label: list[str] = Query(default=[], description="Subtitle display labels"),
+    lang: list[str] = Query(default=[], description="Subtitle ISO language codes"),
+    cfg: Settings = Depends(get_settings),
+) -> Response:
+    """Fetch an HLS manifest and inject external WebVTT subtitle tracks for external players."""
+    clean_url = url.strip()
+    if not _is_http_url(clean_url):
+        raise HTTPException(status_code=400, detail="Stream URL must use http or https")
+
+    parsed = urlsplit(clean_url)
+    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else ""
+    req_headers = {"User-Agent": cfg.user_agent}
+    if origin:
+        req_headers["Referer"] = f"{origin}/"
+
+    try:
+        if _shared_httpx_client is not None:
+            resp = await _shared_httpx_client.get(clean_url, headers=req_headers, timeout=12.0)
+        else:
+            async with httpx.AsyncClient(follow_redirects=True, timeout=12.0) as client:
+                resp = await client.get(clean_url, headers=req_headers)
+        resp.raise_for_status()
+    except Exception as exc:
+        logger.warning("Proxy master.m3u8 fetch failed for %s: %s", clean_url, exc)
+        raise HTTPException(status_code=502, detail="Failed to fetch source HLS manifest") from exc
+
+    sub_entries: list[tuple[str, str, str]] = []
+    for idx, sub_url in enumerate(sub):
+        clean_sub = sub_url.strip()
+        if not _is_http_url(clean_sub):
+            continue
+        sub_label = label[idx] if idx < len(label) and label[idx].strip() else "Українські"
+        sub_lang = lang[idx] if idx < len(lang) and lang[idx].strip() else "uk"
+        sub_entries.append((clean_sub, sub_label, sub_lang))
+
+    rewritten = _inject_subtitles_into_m3u8(
+        resp.text,
+        str(resp.url),
+        sub_entries,
+        _resolve_base_url(request),
+    )
+    return Response(
+        content=rewritten,
+        media_type="application/vnd.apple.mpegurl",
+        headers={"Cache-Control": "no-cache"},
+    )

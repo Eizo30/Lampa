@@ -87,6 +87,13 @@ class UafilmsParser(BaseParser):
         return None
 
     @staticmethod
+    def _normalize_subtitle_url(url: str) -> str:
+        """Replace UAFilms /master.m3u8? subtitle proxy path with direct /subs.vtt?."""
+        if "/master.m3u8?" in url:
+            return url.replace("/master.m3u8?", "/subs.vtt?", 1)
+        return url
+
+    @staticmethod
     def _parse_subtitle_dicts(raw_subs: Any) -> list[tuple[Optional[str], Subtitle]]:
         """Parse raw UAFilms subtitle dicts into (provider_key, Subtitle) tuples."""
         if not isinstance(raw_subs, list):
@@ -98,7 +105,8 @@ class UafilmsParser(BaseParser):
         for sub in raw_subs:
             if not isinstance(sub, dict):
                 continue
-            sub_url = str(sub.get("url") or "").strip()
+            raw_url = str(sub.get("url") or "").strip()
+            sub_url = UafilmsParser._normalize_subtitle_url(raw_url)
             if not sub_url or sub_url in seen_urls:
                 continue
             seen_urls.add(sub_url)

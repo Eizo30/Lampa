@@ -13,7 +13,13 @@ from fastapi.testclient import TestClient
 
 from app.cache import PersistentTTLCache
 from app.config import Settings, get_settings
-from app.main import _enrich_tv_voices_with_metadata, _pick_matching_voice, app, search_cache
+from app.main import (
+    _enrich_tv_voices_with_metadata,
+    _inject_subtitles_into_m3u8,
+    _pick_matching_voice,
+    app,
+    search_cache,
+)
 from app.models import Episode, MovieResponse, MovieVoice, Season, Subtitle, TvVoice
 from app.parsers.base import BaseParser
 from app.parsers.cdn import (
@@ -60,6 +66,8 @@ def test_plugin_js_dynamic_api_url() -> None:
     assert "var releaseType = '';" in resp.text
     assert ": '1080p';" not in resp.text
     assert ": 'BDRip';" not in resp.text
+    assert "/proxy/master.m3u8" in resp.text
+    assert ".replace(/[_.]+/g, ' ')" in resp.text
     assert "Lampa.Component.add('ua_local'" in resp.text
 
 
@@ -539,3 +547,64 @@ def test_uafilms_duplicate_voice_labels_numbered() -> None:
         "Ashdi · DniproFilm (Auto)",
         "Ashdi · Postmodern (Auto) #2",
     ]
+
+
+def test_uafilms_normalize_subtitle_url() -> None:
+    raw = [
+        {
+            "url": "https://films.aartzz.pp.ua/master.m3u8?url=https%3A%2F%2Fzetvideo.net%2Fsub.vtt&sig=abc",
+            "label": "Українські",
+            "provider": {"id": "zetvideo", "name": "ZetVideo"},
+        }
+    ]
+    parsed = UafilmsParser._parse_subtitle_dicts(raw)
+    assert len(parsed) == 1
+    assert parsed[0][0] == "zetvideo"
+    assert parsed[0][1].url == "https://films.aartzz.pp.ua/subs.vtt?url=https%3A%2F%2Fzetvideo.net%2Fsub.vtt&sig=abc"
+
+
+def test_proxy_subs_and_inject_subtitles_into_m3u8() -> None:
+    client = TestClient(app)
+    bad = client.get("/proxy/subs.m3u8", params={"url": "file:///etc/passwd"})
+    assert bad.status_code == 400
+
+    sub_url = "https://zetvideo.net/player/subtitle/45234_ua.vtt"
+    ok = client.get("/proxy/subs.m3u8", params={"url": sub_url})
+    assert ok.status_code == 200
+    assert "application/vnd.apple.mpegurl" in ok.headers["content-type"]
+    assert sub_url in ok.text
+    assert "#EXT-X-PLAYLIST-TYPE:VOD" in ok.text
+
+    master_in = "\n".join([
+        "#EXTM3U",
+        "#EXT-X-STREAM-INF:RESOLUTION=1920x1080,BANDWIDTH=2128000",
+        "1080/index.m3u8",
+    ])
+    master_out = _inject_subtitles_into_m3u8(
+        master_in,
+        "https://zetvideo.net/vid/1/hls/index.m3u8",
+        [(sub_url, 'Українські "UA"', "uk")],
+        "http://192.168.1.5:8000",
+    )
+    assert '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs"' in master_out
+    assert 'NAME="Українські \'UA\'"' in master_out
+    assert 'URI="http://192.168.1.5:8000/proxy/subs.m3u8?url=https%3A%2F%2Fzetvideo.net%2Fplayer%2Fsubtitle%2F45234_ua.vtt"' in master_out
+    assert '#EXT-X-STREAM-INF:RESOLUTION=1920x1080,BANDWIDTH=2128000,SUBTITLES="subs"' in master_out
+    assert "https://zetvideo.net/vid/1/hls/1080/index.m3u8" in master_out
+
+    media_in = "\n".join([
+        "#EXTM3U",
+        "#EXT-X-TARGETDURATION:6",
+        "#EXTINF:6.0,",
+        "seg1.ts",
+        "#EXT-X-ENDLIST",
+    ])
+    media_out = _inject_subtitles_into_m3u8(
+        media_in,
+        "https://cdn.example.com/hls/media.m3u8",
+        [(sub_url, "Українські", "uk")],
+        "http://192.168.1.5:8000",
+    )
+    assert '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs"' in media_out
+    assert '#EXT-X-STREAM-INF:BANDWIDTH=2500000,SUBTITLES="subs"' in media_out
+    assert "https://cdn.example.com/hls/media.m3u8" in media_out

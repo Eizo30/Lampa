@@ -213,7 +213,7 @@
     }
 
     function extractQualityAndRelease(text) {
-        var str = String(text || '');
+        var str = String(text || '').replace(/[_.]+/g, ' ');
         var quality = '';
         var qMatch = str.match(/\b(2160p|4K|QHD|1440p|FHD|1080p|720p|480p|SD)\b/i);
         if (qMatch) {
@@ -284,11 +284,28 @@
     function formatPlayerSubtitles(subs) {
         if (!subs || !subs.length) return undefined;
         return subs.map(function (s) {
-            return {
+            var item = {
                 label: s.label || 'Субтитри',
                 url: s.url
             };
+            if (s.lang) item.lang = s.lang;
+            return item;
         });
+    }
+
+    function buildPlayUrl(streamUrl, subs) {
+        var urlStr = String(streamUrl || '');
+        var isHls = urlStr.indexOf('.m3u8') >= 0 || urlStr.indexOf('/master.m3u8') >= 0;
+        if (!isHls || !subs || !subs.length) return urlStr;
+
+        var parts = ['url=' + encodeURIComponent(urlStr)];
+        subs.forEach(function (s) {
+            if (!s || !s.url) return;
+            parts.push('sub=' + encodeURIComponent(s.url));
+            parts.push('label=' + encodeURIComponent(s.label || 'Українські'));
+            if (s.lang) parts.push('lang=' + encodeURIComponent(s.lang));
+        });
+        return API_URL + '/proxy/master.m3u8?' + parts.join('&');
     }
 
     function UaLocalComponent(object) {
@@ -495,12 +512,12 @@
 
             bindSelectorEvents(card, function () {
                 markWatched(watchKey, progress);
+                var subs = formatPlayerSubtitles(activeVoice.subtitles);
                 var playPayload = {
                     title: movieTitle,
-                    url: activeVoice.url,
+                    url: buildPlayUrl(activeVoice.url, subs),
                     timeline: getTimelineData(tlHash)
                 };
-                var subs = formatPlayerSubtitles(activeVoice.subtitles);
                 if (subs) playPayload.subtitles = subs;
                 Lampa.Player.play(playPayload);
             });
@@ -542,12 +559,12 @@
 
             var playlist = episodes.map(function (ep) {
                 var epHash = buildTimelineHash(movie, activeSeason.name, ep.name);
+                var subs = formatPlayerSubtitles(ep.subtitles);
                 var item = {
                     title: movieTitle + ' — ' + activeSeason.name + ' — ' + ep.name,
-                    url: ep.url,
+                    url: buildPlayUrl(ep.url, subs),
                     timeline: getTimelineData(epHash)
                 };
-                var subs = formatPlayerSubtitles(ep.subtitles);
                 if (subs) item.subtitles = subs;
                 return item;
             });
@@ -614,12 +631,12 @@
                                     return;
                                 }
                                 if (epVoices.length === 1) {
+                                    var singleSubs = formatPlayerSubtitles(epVoices[0].subtitles);
                                     var singlePlay = {
                                         title: playlist[epIdx].title,
-                                        url: epVoices[0].url,
+                                        url: buildPlayUrl(epVoices[0].url, singleSubs),
                                         timeline: getTimelineData(epHash)
                                     };
-                                    var singleSubs = formatPlayerSubtitles(epVoices[0].subtitles);
                                     if (singleSubs) singlePlay.subtitles = singleSubs;
                                     Lampa.Player.play(singlePlay);
                                     return;
@@ -639,12 +656,12 @@
                                             Lampa.Controller.toggle('content');
                                             return;
                                         }
+                                        var chosenSubs = formatPlayerSubtitles(chosenVoice.subtitles);
                                         var chosenPlay = {
                                             title: playlist[epIdx].title,
-                                            url: chosenVoice.url,
+                                            url: buildPlayUrl(chosenVoice.url, chosenSubs),
                                             timeline: getTimelineData(epHash)
                                         };
-                                        var chosenSubs = formatPlayerSubtitles(chosenVoice.subtitles);
                                         if (chosenSubs) chosenPlay.subtitles = chosenSubs;
                                         Lampa.Player.play(chosenPlay);
                                     },
