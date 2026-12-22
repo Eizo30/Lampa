@@ -15,7 +15,21 @@ from pydantic import TypeAdapter
 
 from app.cache import PersistentTTLCache
 from app.config import Settings, get_settings
-from app.models import MovieResponse, MovieVoice, SearchResponse, Season, TvResponse, TvVoice
+from app.history import HistoryStore, slugify_profile_id
+from app.models import (
+    MediaHistoryState,
+    MovieResponse,
+    MovieVoice,
+    ProfileCreate,
+    ProfileHistoryResponse,
+    ProfileInfo,
+    ProfileListResponse,
+    ProgressPayload,
+    SearchResponse,
+    Season,
+    TvResponse,
+    TvVoice,
+)
 from app.parsers import (
     BaseParser,
     EneyidaParser,
@@ -64,6 +78,7 @@ tv_meta_cache: PersistentTTLCache[list[Season]] = PersistentTTLCache(
     max_items=settings.cache_max_items,
     db_path=settings.cache_db_path,
 )
+history_store = HistoryStore(db_path=settings.history_db_path)
 _search_locks: dict[str, asyncio.Lock] = {}
 
 _shared_curl_session: Optional[AsyncSession] = None
@@ -145,18 +160,21 @@ async def health(cfg: Settings = Depends(get_settings)) -> dict[str, object]:
 @app.get("/plugin.js")
 async def get_plugin_js(
     request: Request,
+    profile: Optional[str] = Query(default=None, description="Optional pinned profile ID"),
     cfg: Settings = Depends(get_settings),
 ) -> Response:
-    """Serve Lampa JS plugin with dynamically injected API_URL and PLUGIN_TITLE."""
+    """Serve Lampa JS plugin with dynamically injected API_URL, PLUGIN_TITLE, and optional DEFAULT_PROFILE."""
     if not PLUGIN_JS_PATH.exists():
         raise HTTPException(status_code=404, detail="plugin.js not found")
 
     api_url = _resolve_base_url(request)
+    default_profile = slugify_profile_id(profile) if profile and profile.strip() else ""
     js_template = PLUGIN_JS_PATH.read_text(encoding="utf-8")
     js_rendered = (
         js_template
         .replace("__API_URL__", api_url)
         .replace("__PLUGIN_TITLE__", cfg.plugin_title.replace("'", "\\'"))
+        .replace("__DEFAULT_PROFILE__", default_profile.replace("'", "\\'"))
     )
 
     return Response(
@@ -554,3 +572,48 @@ async def proxy_master_m3u8(
         media_type="application/vnd.apple.mpegurl",
         headers={"Cache-Control": "no-cache"},
     )
+
+
+@app.get("/profiles", response_model=ProfileListResponse)
+async def list_profiles() -> ProfileListResponse:
+    """List all watch profiles with history counts."""
+    profiles = await history_store.list_profiles()
+    return ProfileListResponse(profiles=profiles)
+
+
+@app.post("/profiles", response_model=ProfileInfo, status_code=201)
+async def create_profile(body: ProfileCreate) -> ProfileInfo:
+    """Create a new watch profile."""
+    try:
+        return await history_store.create_profile(
+            name=body.name,
+            profile_id=body.id,
+            color=body.color,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/history/{profile_id}", response_model=ProfileHistoryResponse)
+async def get_profile_history(
+    profile_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> ProfileHistoryResponse:
+    """Return recent watch history for a profile (used to sync native Lampa History)."""
+    return await history_store.get_profile_history(profile_id, limit=limit)
+
+
+@app.get("/history/{profile_id}/media/{media_id}", response_model=MediaHistoryState)
+async def get_media_history_state(profile_id: str, media_id: str) -> MediaHistoryState:
+    """Return synced progress and last voice/season for a single movie or TV show."""
+    return await history_store.get_media_state(profile_id, media_id)
+
+
+@app.post("/history/{profile_id}/progress")
+async def save_watch_progress(
+    profile_id: str,
+    payload: ProgressPayload,
+) -> dict[str, str]:
+    """Persist playback progress and last selected voice/season for a profile."""
+    await history_store.upsert_progress(profile_id, payload)
+    return {"status": "ok"}

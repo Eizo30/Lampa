@@ -1,4 +1,4 @@
-from typing import Literal, Optional, Union
+from typing import Any, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -57,3 +57,91 @@ class TvResponse(BaseModel):
 
 
 SearchResponse = Union[MovieResponse, TvResponse]
+
+
+class ProfileCreate(BaseModel):
+    """Request body to create a new watch profile."""
+
+    name: str = Field(..., min_length=1, max_length=40)
+    id: Optional[str] = None
+    color: Optional[str] = None
+
+
+class ProfileInfo(BaseModel):
+    """Profile metadata returned by the API."""
+
+    id: str
+    name: str
+    color: str
+    history_count: int = 0
+
+
+class ProfileListResponse(BaseModel):
+    """Response containing all available profiles."""
+
+    profiles: list[ProfileInfo] = Field(default_factory=list)
+
+
+class ProgressPayload(BaseModel):
+    """Playback progress update sent from Lampa."""
+
+    media_id: str = Field(..., min_length=1)
+    media_type: Literal["movie", "tv"] = "movie"
+    item_key: str = "movie"
+    time: float = 0.0
+    duration: float = 0.0
+    percent: int = 0
+    title: str = ""
+    original_title: str = ""
+    year: str = ""
+    poster_path: str = ""
+    backdrop_path: str = ""
+    last_voice: str = ""
+    last_season: str = ""
+    last_episode: str = ""
+    movie_card: Optional[dict[str, Any]] = None
+
+
+class ProgressEntry(BaseModel):
+    """Stored watch progress for a single movie or episode."""
+
+    time: float = 0.0
+    duration: float = 0.0
+    percent: int = 0
+    updated_at: float = 0.0
+
+
+class MediaHistoryState(BaseModel):
+    """Synced state for one movie or TV show within a profile."""
+
+    profile_id: str
+    media_id: str
+    last_voice: str = ""
+    last_season: str = ""
+    last_episode: str = ""
+    progress: dict[str, ProgressEntry] = Field(default_factory=dict)
+
+
+class HistoryListItem(BaseModel):
+    """Item shown in the profile's synced Lampa History list."""
+
+    media_id: str
+    media_type: Literal["movie", "tv"] = "movie"
+    title: str = ""
+    original_title: str = ""
+    year: str = ""
+    poster_path: str = ""
+    backdrop_path: str = ""
+    last_voice: str = ""
+    last_season: str = ""
+    last_episode: str = ""
+    percent: int = 0
+    updated_at: float = 0.0
+    movie_card: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProfileHistoryResponse(BaseModel):
+    """Full history list for a single profile."""
+
+    profile: ProfileInfo
+    items: list[HistoryListItem] = Field(default_factory=list)

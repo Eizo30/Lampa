@@ -7,9 +7,15 @@
     // Replaced dynamically by FastAPI when serving GET /plugin.js
     var API_URL = '__API_URL__';
     var PLUGIN_TITLE = '__PLUGIN_TITLE__';
+    var DEFAULT_PROFILE = '__DEFAULT_PROFILE__';
     var STORAGE_WATCHED_KEY = 'ua_local_watched_v1';
     var STORAGE_LAST_KEY = 'ua_local_last_v1';
+    var STORAGE_PROFILE_KEY = 'ua_local_profile_v1';
     var prefetchedUrls = {};
+    var profilesCache = [];
+    var activePlayback = null;
+    var lastProgressPushTs = 0;
+    var playerListenerBound = false;
 
     function injectStyles() {
         if (document.getElementById('ua-local-styles')) return;
@@ -34,15 +40,17 @@
             '.ua-local-overview { font-size: 0.98em; line-height: 1.45; color: rgba(255,255,255,0.72); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 62em; }',
 
             /* Controls row */
-            '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8em; margin-bottom: 1.4em; }',
+            '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.8em; margin-bottom: 1.4em; }',
             '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.62em 1.25em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 1em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
             '.ua-local-pill-btn.focus { background: #fff; color: #111; transform: scale(1.03); }',
+            '.ua-local-profile-btn { padding: 0.42em 1.15em 0.42em 0.55em; border-color: rgba(255,255,255,0.22); }',
+            '.ua-local-avatar { width: 1.55em; height: 1.55em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85em; font-weight: 800; color: #fff; flex-shrink: 0; }',
 
             /* Seasons row */
             '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.65em; margin-bottom: 1.4em; }',
-            '.ua-local-season-btn { padding: 0.5em 1.1em; border-radius: 2em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.95em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
-            '.ua-local-season-btn.is-active { background: rgba(255,255,255,0.26); color: #fff; }',
-            '.ua-local-season-btn.focus { background: #fff; color: #111; transform: scale(1.04); }',
+            '.ua-local-season-btn { padding: 0.5em 1.1em; border-radius: 2em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.95em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s; border: 2px solid transparent; }',
+            '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.24); border-color: #e5a00d; color: #ffd166; }',
+            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111; transform: scale(1.04); }',
 
             /* Movie preview card */
             '.ua-local-movie-wrap { max-width: 28em; }',
@@ -69,6 +77,192 @@
         document.head.appendChild(style);
     }
 
+    function getActiveProfileId() {
+        if (DEFAULT_PROFILE && DEFAULT_PROFILE !== '__DEFAULT_PROFILE__') {
+            return DEFAULT_PROFILE;
+        }
+        return String(Lampa.Storage.get(STORAGE_PROFILE_KEY, 'default') || 'default');
+    }
+
+    function setActiveProfileId(profileId) {
+        if (DEFAULT_PROFILE && DEFAULT_PROFILE !== '__DEFAULT_PROFILE__') {
+            DEFAULT_PROFILE = profileId;
+        }
+        Lampa.Storage.set(STORAGE_PROFILE_KEY, profileId);
+    }
+
+    function getActiveProfileInfo() {
+        var pid = getActiveProfileId();
+        for (var i = 0; i < profilesCache.length; i++) {
+            if (profilesCache[i].id === pid) return profilesCache[i];
+        }
+        return {
+            id: pid,
+            name: pid === 'default' ? 'Основний' : pid,
+            color: '#0ea5e9',
+            history_count: 0
+        };
+    }
+
+    function loadProfilesList(cb) {
+        var url = API_URL + '/profiles';
+        if (typeof window.fetch === 'function') {
+            window.fetch(url)
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    if (data && Array.isArray(data.profiles)) {
+                        profilesCache = data.profiles;
+                    }
+                    if (cb) cb(profilesCache);
+                })
+                .catch(function () {
+                    if (cb) cb(profilesCache);
+                });
+        } else {
+            new Lampa.Reguest().silent(
+                url,
+                function (data) {
+                    if (data && Array.isArray(data.profiles)) {
+                        profilesCache = data.profiles;
+                    }
+                    if (cb) cb(profilesCache);
+                },
+                function () {
+                    if (cb) cb(profilesCache);
+                }
+            );
+        }
+    }
+
+    function buildCompactMovieCard(movie) {
+        if (!movie) return {};
+        var isTv = resolveMediaType(movie) === 'tv';
+        var card = {
+            id: movie.id,
+            poster_path: movie.poster_path || '',
+            backdrop_path: movie.backdrop_path || '',
+            overview: movie.overview || '',
+            vote_average: movie.vote_average || 0
+        };
+        if (isTv) {
+            card.name = movie.name || movie.title || '';
+            card.original_name = movie.original_name || movie.original_title || '';
+            card.first_air_date = movie.first_air_date || movie.release_date || '';
+        } else {
+            card.title = movie.title || movie.name || '';
+            card.original_title = movie.original_title || movie.original_name || '';
+            card.release_date = movie.release_date || movie.first_air_date || '';
+        }
+        return card;
+    }
+
+    function sendProgressToServer(profileId, payload) {
+        if (!profileId || !payload || !payload.media_id) return;
+        var url = API_URL + '/history/' + encodeURIComponent(profileId) + '/progress';
+        if (typeof window.fetch === 'function') {
+            window.fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            }).catch(function () {});
+        }
+    }
+
+    function syncNativeLampaHistory(profileId) {
+        if (!profileId || !Lampa.Favorite || typeof Lampa.Favorite.add !== 'function') return;
+        var url = API_URL + '/history/' + encodeURIComponent(profileId) + '?limit=50';
+        var handle = function (data) {
+            if (!data || !Array.isArray(data.items)) return;
+            var items = data.items.slice().reverse();
+            items.forEach(function (item) {
+                try {
+                    var cardObj = item.movie_card && Object.keys(item.movie_card).length
+                        ? Object.assign({}, item.movie_card)
+                        : {};
+                    if (!cardObj.id) {
+                        var numericId = Number(item.media_id);
+                        cardObj.id = isNaN(numericId) ? item.media_id : numericId;
+                    }
+                    if (item.media_type === 'tv') {
+                        if (!cardObj.name) cardObj.name = item.title || item.original_title || '';
+                        if (!cardObj.original_name) cardObj.original_name = item.original_title || '';
+                        if (!cardObj.first_air_date && item.year) cardObj.first_air_date = item.year + '-01-01';
+                    } else {
+                        if (!cardObj.title) cardObj.title = item.title || item.original_title || '';
+                        if (!cardObj.original_title) cardObj.original_title = item.original_title || '';
+                        if (!cardObj.release_date && item.year) cardObj.release_date = item.year + '-01-01';
+                    }
+                    if (!cardObj.poster_path && item.poster_path) cardObj.poster_path = item.poster_path;
+                    if (!cardObj.backdrop_path && item.backdrop_path) cardObj.backdrop_path = item.backdrop_path;
+
+                    var already = Lampa.Favorite.check && Lampa.Favorite.check(cardObj);
+                    if (!already || !already.history) {
+                        Lampa.Favorite.add('history', cardObj, 100);
+                    }
+                } catch (err) {}
+            });
+        };
+
+        if (typeof window.fetch === 'function') {
+            window.fetch(url)
+                .then(function (r) { return r.json(); })
+                .then(handle)
+                .catch(function () {});
+        } else {
+            new Lampa.Reguest().silent(url, handle, function () {});
+        }
+    }
+
+    function bindGlobalPlayerListener() {
+        if (playerListenerBound) return;
+        if (!Lampa.Player || !Lampa.Player.listener || typeof Lampa.Player.listener.follow !== 'function') return;
+        playerListenerBound = true;
+
+        var flushProgress = function (data, force) {
+            if (!activePlayback) return;
+            var now = Date.now();
+            if (!force && now - lastProgressPushTs < 15000) return;
+            lastProgressPushTs = now;
+
+            var timeSec = 0;
+            var durationSec = 0;
+            var percent = activePlayback.percent || 0;
+
+            try {
+                if (data && typeof data.current === 'number') timeSec = data.current;
+                if (data && typeof data.duration === 'number') durationSec = data.duration;
+                if ((!timeSec || !durationSec) && activePlayback.hash && Lampa.Timeline && typeof Lampa.Timeline.view === 'function') {
+                    var tl = Lampa.Timeline.view(activePlayback.hash);
+                    if (tl) {
+                        if (!timeSec && typeof tl.time === 'number') timeSec = tl.time;
+                        if (!durationSec && typeof tl.duration === 'number') durationSec = tl.duration;
+                        if (typeof tl.percent === 'number' && tl.percent > 0) percent = Math.round(tl.percent);
+                    }
+                }
+            } catch (err) {}
+
+            if (durationSec > 0 && timeSec > 0) {
+                percent = Math.min(100, Math.max(0, Math.round((timeSec / durationSec) * 100)));
+            }
+            activePlayback.percent = percent;
+
+            var payload = Object.assign({}, activePlayback.meta, {
+                time: timeSec,
+                duration: durationSec,
+                percent: percent
+            });
+            sendProgressToServer(activePlayback.profileId, payload);
+        };
+
+        Lampa.Player.listener.follow('timeupdate', function (e) {
+            flushProgress(e, false);
+        });
+        Lampa.Player.listener.follow('destroy', function (e) {
+            flushProgress(e, true);
+            activePlayback = null;
+        });
+    }
+
     function getWatchedMap() {
         var data = Lampa.Storage.get(STORAGE_WATCHED_KEY, {});
         return data && typeof data === 'object' ? data : {};
@@ -79,12 +273,20 @@
         return String(movie.id || movie.title || movie.name || 'unknown');
     }
 
-    function getEpisodeWatchKey(movie, seasonName, episodeName) {
-        return getShowKey(movie) + '::' + (seasonName || '') + '::' + (episodeName || '');
+    function buildItemKey(mediaType, seasonName, episodeName, epIdx) {
+        if (mediaType !== 'tv') return 'movie';
+        var sMatch = String(seasonName || '').match(/(\d+)/);
+        var sNum = sMatch ? sMatch[1] : '1';
+        var eNum = extractEpisodeNumber(episodeName, typeof epIdx === 'number' ? epIdx : 0);
+        return 's' + sNum + 'e' + eNum;
     }
 
-    function buildTimelineHash(movie, seasonName, episodeName) {
-        var raw = getShowKey(movie) + '::' + (seasonName || '') + '::' + (episodeName || '');
+    function getEpisodeWatchKey(movie, seasonName, episodeName) {
+        return getActiveProfileId() + '::' + getShowKey(movie) + '::' + (seasonName || '') + '::' + (episodeName || '');
+    }
+
+    function buildTimelineHash(movie, itemKey) {
+        var raw = getActiveProfileId() + '::' + getShowKey(movie) + '::' + (itemKey || 'movie');
         if (Lampa.Utils && typeof Lampa.Utils.hash === 'function') {
             return Lampa.Utils.hash(raw);
         }
@@ -98,13 +300,17 @@
         return { hash: hash, percent: 0, time: 0, duration: 0 };
     }
 
-    function getWatchProgress(key, timelineHash) {
+    function getWatchProgress(key, timelineHash, remotePercent) {
+        var best = typeof remotePercent === 'number' && remotePercent > 0 ? Math.round(remotePercent) : 0;
         if (timelineHash) {
             var tl = getTimelineData(timelineHash);
             if (tl && typeof tl.percent === 'number' && tl.percent > 0) {
-                return Math.min(100, Math.max(0, Math.round(tl.percent)));
+                var tlPct = Math.round(tl.percent);
+                if (tlPct > best) best = tlPct;
             }
         }
+        if (best > 0) return Math.min(100, Math.max(0, best));
+
         var map = getWatchedMap();
         var entry = map[key];
         if (!entry) return 0;
@@ -128,13 +334,13 @@
     function getLastState(movie) {
         var all = Lampa.Storage.get(STORAGE_LAST_KEY, {});
         if (!all || typeof all !== 'object') return null;
-        return all[getShowKey(movie)] || null;
+        return all[getActiveProfileId() + '::' + getShowKey(movie)] || null;
     }
 
     function saveLastState(movie, voiceName, seasonName) {
         var all = Lampa.Storage.get(STORAGE_LAST_KEY, {});
         if (!all || typeof all !== 'object') all = {};
-        all[getShowKey(movie)] = {
+        all[getActiveProfileId() + '::' + getShowKey(movie)] = {
             voiceName: voiceName || '',
             seasonName: seasonName || '',
             ts: Date.now()
@@ -320,6 +526,7 @@
 
         var lastFocused = null;
         var currentData = null;
+        var remoteHistory = null;
         var selectedVoiceIdx = 0;
         var selectedSeasonIdx = 0;
 
@@ -328,6 +535,8 @@
         var movieTitle = resolveMovieTitle(movie);
         var originalTitle = resolveOriginalTitle(movie);
         var movieYear = resolveMovieYear(movie);
+        var mediaId = getShowKey(movie);
+        var compactCard = buildCompactMovieCard(movie);
         var posterUrl = resolveImageUrl(movie.poster_path, 'w342') || movie.img || '';
         var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w1280') || posterUrl;
         var runtimeMinutes = (movie.episode_run_time && movie.episode_run_time[0]) || movie.runtime || 0;
@@ -465,6 +674,202 @@
             });
         }
 
+        function applyRemoteTimeline(state) {
+            if (!state || !state.progress || !Lampa.Timeline || typeof Lampa.Timeline.update !== 'function') return;
+            Object.keys(state.progress).forEach(function (itemKey) {
+                var entry = state.progress[itemKey];
+                if (!entry) return;
+                try {
+                    var hash = buildTimelineHash(movie, itemKey);
+                    var currentTl = getTimelineData(hash);
+                    if (!currentTl || !currentTl.percent || entry.percent >= currentTl.percent) {
+                        Lampa.Timeline.update({
+                            hash: hash,
+                            time: entry.time || 0,
+                            duration: entry.duration || 0,
+                            percent: entry.percent || 0
+                        });
+                    }
+                } catch (err) {}
+            });
+        }
+
+        function applySavedVoiceAndSeason(response) {
+            selectedVoiceIdx = 0;
+            selectedSeasonIdx = 0;
+            if (!response || response.type !== 'tv' || !response.voices || !response.voices.length) return;
+
+            var preferredVoice = (remoteHistory && remoteHistory.last_voice) || '';
+            var preferredSeason = (remoteHistory && remoteHistory.last_season) || '';
+            var localSaved = getLastState(movie);
+            if (!preferredVoice && localSaved && localSaved.voiceName) preferredVoice = localSaved.voiceName;
+            if (!preferredSeason && localSaved && localSaved.seasonName) preferredSeason = localSaved.seasonName;
+
+            if (preferredVoice) {
+                var vIdx = response.voices.findIndex(function (v) {
+                    return v.name === preferredVoice;
+                });
+                if (vIdx >= 0) selectedVoiceIdx = vIdx;
+            }
+            var chosenVoice = response.voices[selectedVoiceIdx] || response.voices[0];
+            if (preferredSeason && chosenVoice && chosenVoice.seasons) {
+                var targetSeason = cleanSeasonLabel(preferredSeason);
+                var sIdx = chosenVoice.seasons.findIndex(function (s) {
+                    return cleanSeasonLabel(s.name) === targetSeason;
+                });
+                if (sIdx >= 0) selectedSeasonIdx = sIdx;
+            }
+        }
+
+        function fetchRemoteMediaHistory(onDone) {
+            var pid = getActiveProfileId();
+            var url = API_URL + '/history/' + encodeURIComponent(pid) + '/media/' + encodeURIComponent(mediaId);
+            var handle = function (state) {
+                remoteHistory = state || null;
+                applyRemoteTimeline(remoteHistory);
+                if (onDone) onDone();
+            };
+            if (typeof window.fetch === 'function') {
+                window.fetch(url)
+                    .then(function (r) { return r.json(); })
+                    .then(handle)
+                    .catch(function () { if (onDone) onDone(); });
+            } else {
+                new Lampa.Reguest().silent(url, handle, function () { if (onDone) onDone(); });
+            }
+        }
+
+        function startPlaybackTracking(itemKey, tlHash, voiceName, seasonName, episodeName, initialPercent) {
+            var pid = getActiveProfileId();
+            var meta = {
+                media_id: mediaId,
+                media_type: mediaType,
+                item_key: itemKey,
+                title: movieTitle,
+                original_title: originalTitle,
+                year: movieYear,
+                poster_path: movie.poster_path || '',
+                backdrop_path: movie.backdrop_path || '',
+                last_voice: voiceName || '',
+                last_season: seasonName || '',
+                last_episode: episodeName || '',
+                movie_card: compactCard
+            };
+            activePlayback = {
+                profileId: pid,
+                hash: tlHash,
+                percent: initialPercent || 0,
+                meta: meta
+            };
+            lastProgressPushTs = Date.now();
+            var tl = getTimelineData(tlHash);
+            sendProgressToServer(pid, Object.assign({}, meta, {
+                time: (tl && tl.time) || 0,
+                duration: (tl && tl.duration) || 0,
+                percent: initialPercent || (tl && tl.percent) || 0
+            }));
+        }
+
+        function promptCreateProfile() {
+            if (!Lampa.Input || typeof Lampa.Input.edit !== 'function') {
+                Lampa.Noty.show('Створення профілю доступне через клавіатуру Lampa');
+                Lampa.Controller.toggle('content');
+                return;
+            }
+            Lampa.Input.edit(
+                {
+                    title: 'Назва профілю',
+                    value: '',
+                    free: true,
+                    nosave: true
+                },
+                function (newName) {
+                    var trimmed = String(newName || '').trim();
+                    if (!trimmed) {
+                        Lampa.Controller.toggle('content');
+                        return;
+                    }
+                    if (typeof window.fetch !== 'function') {
+                        Lampa.Controller.toggle('content');
+                        return;
+                    }
+                    window.fetch(API_URL + '/profiles', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: trimmed })
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (created) {
+                            if (created && created.id) {
+                                setActiveProfileId(created.id);
+                                loadProfilesList(function () {
+                                    syncNativeLampaHistory(created.id);
+                                    fetchRemoteMediaHistory(function () {
+                                        if (currentData) applySavedVoiceAndSeason(currentData);
+                                        lastFocused = null;
+                                        renderContent();
+                                        Lampa.Controller.toggle('content');
+                                    });
+                                });
+                            } else {
+                                Lampa.Controller.toggle('content');
+                            }
+                        })
+                        .catch(function () {
+                            Lampa.Noty.show('Не вдалося створити профіль');
+                            Lampa.Controller.toggle('content');
+                        });
+                }
+            );
+        }
+
+        function openProfileDrawer() {
+            loadProfilesList(function (list) {
+                var activeId = getActiveProfileId();
+                var profileList = (list && list.length) ? list : [getActiveProfileInfo()];
+                var items = profileList.map(function (p) {
+                    return {
+                        title: p.name,
+                        subtitle: (p.history_count || 0) + ' в історії',
+                        selected: p.id === activeId,
+                        profileId: p.id
+                    };
+                });
+                items.push({
+                    title: '+ Створити профіль',
+                    subtitle: 'Окрема історія та прогрес перегляду',
+                    selected: false,
+                    create: true
+                });
+
+                Lampa.Select.show({
+                    title: 'Профіль',
+                    items: items,
+                    onSelect: function (item) {
+                        if (item.create) {
+                            promptCreateProfile();
+                            return;
+                        }
+                        if (!item.profileId) {
+                            Lampa.Controller.toggle('content');
+                            return;
+                        }
+                        setActiveProfileId(item.profileId);
+                        syncNativeLampaHistory(item.profileId);
+                        fetchRemoteMediaHistory(function () {
+                            if (currentData) applySavedVoiceAndSeason(currentData);
+                            lastFocused = null;
+                            renderContent();
+                            Lampa.Controller.toggle('content');
+                        });
+                    },
+                    onBack: function () {
+                        Lampa.Controller.toggle('content');
+                    }
+                });
+            });
+        }
+
         function renderControls(activeVoice) {
             controlsEl.empty();
             var meta = parseVoiceMeta(activeVoice);
@@ -473,13 +878,29 @@
             );
             bindSelectorEvents(sourceBtn, openSourceDrawer);
             controlsEl.append(sourceBtn);
+
+            var prof = getActiveProfileInfo();
+            var letter = String(prof.name || 'П').trim().charAt(0).toUpperCase() || 'П';
+            var profBtn = $('<div class="ua-local-pill-btn ua-local-profile-btn selector"></div>');
+            profBtn.append(
+                $('<span class="ua-local-avatar"></span>')
+                    .css('background-color', prof.color || '#0ea5e9')
+                    .text(letter)
+            );
+            profBtn.append($('<span></span>').text('Профіль: ' + prof.name));
+            bindSelectorEvents(profBtn, openProfileDrawer);
+            controlsEl.append(profBtn);
         }
 
         function renderMovieView(activeVoice) {
             var meta = parseVoiceMeta(activeVoice);
+            var itemKey = buildItemKey('movie', 'movie', movieTitle, 0);
             var watchKey = getEpisodeWatchKey(movie, 'movie', activeVoice.name);
-            var tlHash = buildTimelineHash(movie, 'movie', movieTitle);
-            var progress = getWatchProgress(watchKey, tlHash);
+            var tlHash = buildTimelineHash(movie, itemKey);
+            var remotePct = (remoteHistory && remoteHistory.progress && remoteHistory.progress[itemKey])
+                ? remoteHistory.progress[itemKey].percent
+                : 0;
+            var progress = getWatchProgress(watchKey, tlHash, remotePct);
 
             var wrap = $('<div class="ua-local-movie-wrap"></div>');
             var card = $('<div class="ua-local-movie-card selector"></div>');
@@ -512,6 +933,7 @@
 
             bindSelectorEvents(card, function () {
                 markWatched(watchKey, progress);
+                startPlaybackTracking(itemKey, tlHash, activeVoice.name, '', '', progress);
                 var subs = formatPlayerSubtitles(activeVoice.subtitles);
                 var playPayload = {
                     title: movieTitle,
@@ -557,8 +979,9 @@
                 return;
             }
 
-            var playlist = episodes.map(function (ep) {
-                var epHash = buildTimelineHash(movie, activeSeason.name, ep.name);
+            var playlist = episodes.map(function (ep, idx) {
+                var epItemKey = buildItemKey('tv', activeSeason.name, ep.name, idx);
+                var epHash = buildTimelineHash(movie, epItemKey);
                 var subs = formatPlayerSubtitles(ep.subtitles);
                 var item = {
                     title: movieTitle + ' — ' + activeSeason.name + ' — ' + ep.name,
@@ -571,9 +994,13 @@
 
             var grid = $('<div class="ua-local-grid"></div>');
             episodes.forEach(function (ep, epIdx) {
+                var epItemKey = buildItemKey('tv', activeSeason.name, ep.name, epIdx);
                 var watchKey = getEpisodeWatchKey(movie, activeSeason.name, ep.name);
-                var epHash = buildTimelineHash(movie, activeSeason.name, ep.name);
-                var progress = getWatchProgress(watchKey, epHash);
+                var epHash = buildTimelineHash(movie, epItemKey);
+                var epRemotePct = (remoteHistory && remoteHistory.progress && remoteHistory.progress[epItemKey])
+                    ? remoteHistory.progress[epItemKey].percent
+                    : 0;
+                var progress = getWatchProgress(watchKey, epHash, epRemotePct);
                 var watched = progress >= 85;
                 var epNum = extractEpisodeNumber(ep.name, epIdx);
 
@@ -607,6 +1034,14 @@
                 bindSelectorEvents(card, function () {
                     markWatched(watchKey, progress);
                     saveLastState(movie, activeVoice.name, activeSeason.name);
+                    startPlaybackTracking(
+                        epItemKey,
+                        epHash,
+                        activeVoice.name,
+                        cleanSeasonLabel(activeSeason.name),
+                        ep.name,
+                        progress
+                    );
 
                     if (String(ep.url || '').indexOf('uafilms://tv/') === 0) {
                         var rawUrl = String(ep.url).replace('uafilms://tv/', '');
@@ -719,34 +1154,21 @@
             bodyEl.html('<div class="ua-local-status">Пошук українських джерел...</div>');
 
             var queryUrl = buildSearchUrl(movie);
+            loadProfilesList(function () {
+                if (currentData) renderControls(currentData.voices[selectedVoiceIdx] || currentData.voices[0]);
+            });
+            fetchRemoteMediaHistory(function () {
+                if (currentData) {
+                    applySavedVoiceAndSeason(currentData);
+                    renderContent();
+                }
+            });
 
             network.silent(
                 queryUrl,
                 function (response) {
                     currentData = response;
-                    selectedVoiceIdx = 0;
-                    selectedSeasonIdx = 0;
-
-                    if (response && response.type === 'tv' && response.voices && response.voices.length) {
-                        var saved = getLastState(movie);
-                        if (saved) {
-                            if (saved.voiceName) {
-                                var vIdx = response.voices.findIndex(function (v) {
-                                    return v.name === saved.voiceName;
-                                });
-                                if (vIdx >= 0) selectedVoiceIdx = vIdx;
-                            }
-                            var chosenVoice = response.voices[selectedVoiceIdx] || response.voices[0];
-                            if (saved.seasonName && chosenVoice && chosenVoice.seasons) {
-                                var targetSeason = cleanSeasonLabel(saved.seasonName);
-                                var sIdx = chosenVoice.seasons.findIndex(function (s) {
-                                    return cleanSeasonLabel(s.name) === targetSeason;
-                                });
-                                if (sIdx >= 0) selectedSeasonIdx = sIdx;
-                            }
-                        }
-                    }
-
+                    applySavedVoiceAndSeason(response);
                     lastFocused = null;
                     renderContent();
                 },
@@ -862,7 +1284,11 @@
 
     function startPlugin() {
         Lampa.Component.add('ua_local', UaLocalComponent);
+        bindGlobalPlayerListener();
         attachMovieCardButton();
+        loadProfilesList(function () {
+            syncNativeLampaHistory(getActiveProfileId());
+        });
     }
 
     if (window.appready) {

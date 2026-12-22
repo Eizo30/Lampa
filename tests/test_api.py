@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 from app.cache import PersistentTTLCache
 from app.config import Settings, get_settings
+from app.history import HistoryStore, slugify_profile_id
+import app.main as main_module
 from app.main import (
     _enrich_tv_voices_with_metadata,
     _inject_subtitles_into_m3u8,
@@ -20,7 +22,7 @@ from app.main import (
     app,
     search_cache,
 )
-from app.models import Episode, MovieResponse, MovieVoice, Season, Subtitle, TvVoice
+from app.models import Episode, MovieResponse, MovieVoice, ProgressPayload, Season, Subtitle, TvVoice
 from app.parsers.base import BaseParser
 from app.parsers.cdn import (
     decode_tortuga,
@@ -608,3 +610,126 @@ def test_proxy_subs_and_inject_subtitles_into_m3u8() -> None:
     assert '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs"' in media_out
     assert '#EXT-X-STREAM-INF:BANDWIDTH=2500000,SUBTITLES="subs"' in media_out
     assert "https://cdn.example.com/hls/media.m3u8" in media_out
+
+
+def test_history_store_profiles_and_isolation(tmp_path) -> None:
+    assert slugify_profile_id("Віталій") == "vitalii"
+    assert slugify_profile_id("Олена") == "olena"
+    assert slugify_profile_id("Діти") == "dity"
+
+    store = HistoryStore(db_path=str(tmp_path / "history.db"))
+    initial = asyncio.run(store.list_profiles())
+    assert len(initial) == 1
+    assert initial[0].id == "default"
+
+    p1 = asyncio.run(store.create_profile("Віталій"))
+    p2 = asyncio.run(store.create_profile("Віталій"))
+    p3 = asyncio.run(store.create_profile("Олена"))
+    assert p1.id == "vitalii"
+    assert p2.id == "vitalii-2"
+    assert p3.id == "olena"
+
+    asyncio.run(
+        store.upsert_progress(
+            p1.id,
+            ProgressPayload(
+                media_id="1411",
+                media_type="tv",
+                item_key="s3e2",
+                time=1650.0,
+                duration=2580.0,
+                percent=64,
+                title="Підозрюваний",
+                original_title="Person of Interest",
+                year="2011",
+                last_voice="[uafilms] Ashdi",
+                last_season="Сезон 3",
+                last_episode="2. Нічого не приховати",
+            ),
+        )
+    )
+    asyncio.run(
+        store.upsert_progress(
+            p3.id,
+            ProgressPayload(
+                media_id="1411",
+                media_type="tv",
+                item_key="s1e1",
+                time=900.0,
+                duration=2580.0,
+                percent=35,
+                title="Підозрюваний",
+                last_voice="[uaflix] ZetVideo",
+                last_season="Сезон 1",
+                last_episode="1. Пілот",
+            ),
+        )
+    )
+
+    state_p1 = asyncio.run(store.get_media_state(p1.id, "1411"))
+    assert state_p1.last_season == "Сезон 3"
+    assert state_p1.last_voice == "[uafilms] Ashdi"
+    assert state_p1.progress["s3e2"].percent == 64
+    assert "s1e1" not in state_p1.progress
+
+    state_p3 = asyncio.run(store.get_media_state(p3.id, "1411"))
+    assert state_p3.last_season == "Сезон 1"
+    assert state_p3.progress["s1e1"].percent == 35
+    assert "s3e2" not in state_p3.progress
+
+    hist_p1 = asyncio.run(store.get_profile_history(p1.id))
+    assert hist_p1.profile.id == p1.id
+    assert len(hist_p1.items) == 1
+    assert hist_p1.items[0].percent == 64
+    assert hist_p1.items[0].title == "Підозрюваний"
+
+
+def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) -> None:
+    temp_store = HistoryStore(db_path=str(tmp_path / "api_history.db"))
+    monkeypatch.setattr(main_module, "history_store", temp_store)
+    client = TestClient(app, base_url="http://192.168.1.5:8000")
+
+    # plugin.js with pinned profile + Variant 1 gold pill + profile/history hooks
+    plugin_resp = client.get("/plugin.js", params={"profile": "Олена"})
+    assert plugin_resp.status_code == 200
+    assert "var DEFAULT_PROFILE = 'olena';" in plugin_resp.text
+    assert "#e5a00d" in plugin_resp.text
+    assert "openProfileDrawer" in plugin_resp.text
+    assert "syncNativeLampaHistory" in plugin_resp.text
+
+    # Profiles CRUD
+    created = client.post("/profiles", json={"name": "Віталій"})
+    assert created.status_code == 201
+    prof_id = created.json()["id"]
+    assert prof_id == "vitalii"
+
+    listed = client.get("/profiles")
+    assert listed.status_code == 200
+    assert {p["id"] for p in listed.json()["profiles"]} == {"default", "vitalii"}
+
+    # Progress & history readback
+    save_resp = client.post(
+        f"/history/{prof_id}/progress",
+        json={
+            "media_id": "1242898",
+            "media_type": "movie",
+            "item_key": "movie",
+            "time": 1200,
+            "duration": 3600,
+            "percent": 33,
+            "title": "Хижак: Дикі землі",
+            "year": "2025",
+            "movie_card": {"id": 1242898, "title": "Хижак: Дикі землі"},
+        },
+    )
+    assert save_resp.status_code == 200
+    assert save_resp.json() == {"status": "ok"}
+
+    media_state = client.get(f"/history/{prof_id}/media/1242898")
+    assert media_state.status_code == 200
+    assert media_state.json()["progress"]["movie"]["percent"] == 33
+
+    profile_hist = client.get(f"/history/{prof_id}")
+    assert profile_hist.status_code == 200
+    assert len(profile_hist.json()["items"]) == 1
+    assert profile_hist.json()["items"][0]["movie_card"]["id"] == 1242898

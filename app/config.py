@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     meta_cache_ttl_seconds: int = 86400  # 24 hours
     cache_max_items: int = 512
     cache_db_path: str = "data/cache.db"
+    history_db_path: str = "data/history.db"
 
     # Configurable parser domains (easy to update when mirrors change)
     uakino_domain: str = Field(
