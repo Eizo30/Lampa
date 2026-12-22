@@ -201,6 +201,20 @@ def _enrich_tv_voices_with_metadata(
                     ep.runtime = ep_runtime
 
 
+def _disambiguate_voice_names(voices: list) -> None:
+    """Append #1, #2, ... to duplicate voice labels while leaving unique names unchanged."""
+    counts: dict[str, int] = {}
+    for v in voices:
+        counts[v.name] = counts.get(v.name, 0) + 1
+
+    seen_idx: dict[str, int] = {}
+    for v in voices:
+        if counts[v.name] > 1:
+            idx = seen_idx.get(v.name, 0) + 1
+            seen_idx[v.name] = idx
+            v.name = f"{v.name} #{idx}"
+
+
 async def _run_provider_with_timeout(
     parser: BaseParser,
     coro,
@@ -260,6 +274,7 @@ async def _search_all_providers(
                     merged_movie.append(
                         MovieVoice(name=f"[{parser.name}] {v.name}", url=v.url, subtitles=v.subtitles)
                     )
+        _disambiguate_voice_names(merged_movie)
         return MovieResponse(voices=merged_movie)
 
     merged_tv: list[TvVoice] = []
@@ -272,6 +287,7 @@ async def _search_all_providers(
         for v in resp.voices:
             merged_tv.append(TvVoice(name=f"[{parser.name}] {v.name}", seasons=v.seasons))
 
+    _disambiguate_voice_names(merged_tv)
     if uafilms_seasons:
         _enrich_tv_voices_with_metadata(merged_tv, uafilms_seasons)
 

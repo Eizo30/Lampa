@@ -214,11 +214,31 @@
 
     function extractQualityAndRelease(text) {
         var str = String(text || '');
-        var qMatch = str.match(/(2160p|4K|1080p|720p|480p)/i);
-        var quality = qMatch ? qMatch[1].toUpperCase().replace('P', 'p') : '1080p';
+        var quality = '';
+        var qMatch = str.match(/\b(2160p|4K|QHD|1440p|FHD|1080p|720p|480p|SD)\b/i);
+        if (qMatch) {
+            var qRaw = qMatch[1].toUpperCase();
+            if (qRaw === '2160P' || qRaw === '4K') quality = '4K';
+            else if (qRaw === 'QHD' || qRaw === '1440P') quality = '1440p';
+            else if (qRaw === 'FHD' || qRaw === '1080P') quality = '1080p';
+            else if (qRaw === '720P') quality = '720p';
+            else if (qRaw === '480P' || qRaw === 'SD') quality = '480p';
+        }
 
-        var rMatch = str.match(/(BDRemux|BDRip|WEB-DL|WEBRip|HDRip|DVDRip|TS)/i);
-        var releaseType = rMatch ? rMatch[1] : 'BDRip';
+        var releaseType = '';
+        var rMatch = str.match(/\b(BDRemux|BDRip|WEB-DL|WEBRip|HDRip|DVDRip|TS)\b/i);
+        if (rMatch) {
+            var rMap = {
+                bdremux: 'BDRemux',
+                bdrip: 'BDRip',
+                'web-dl': 'WEB-DL',
+                webrip: 'WEBRip',
+                hdrip: 'HDRip',
+                dvdrip: 'DVDRip',
+                ts: 'TS'
+            };
+            releaseType = rMap[rMatch[1].toLowerCase()] || rMatch[1];
+        }
 
         return {
             quality: quality,
@@ -345,9 +365,11 @@
             });
 
             if (metaInfo) {
-                metaEl.append(
-                    $('<span class="ua-local-quality-badge"></span>').text('HD ' + metaInfo.quality)
-                );
+                if (metaInfo.quality) {
+                    metaEl.append(
+                        $('<span class="ua-local-quality-badge"></span>').text(metaInfo.quality)
+                    );
+                }
                 if (hasSubtitles(activeVoice)) {
                     metaEl.append($('<span class="ua-local-quality-badge"></span>').text('SUB'));
                 }
@@ -368,13 +390,12 @@
             var items = currentData.voices.map(function (voice, idx) {
                 var meta = parseVoiceMeta(voice);
                 return {
-                    title:
-                        meta.source +
-                        ' · ' +
-                        meta.quality +
-                        ' · ' +
-                        meta.releaseType +
-                        (hasSubtitles(voice) ? ' · SUB' : ''),
+                    title: [
+                        meta.source,
+                        meta.quality,
+                        meta.releaseType,
+                        hasSubtitles(voice) ? 'SUB' : ''
+                    ].filter(Boolean).join(' · '),
                     subtitle: movieTitle + (meta.voiceName ? ' — ' + meta.voiceName : ''),
                     selected: idx === selectedVoiceIdx,
                     index: idx
@@ -431,7 +452,7 @@
             controlsEl.empty();
             var meta = parseVoiceMeta(activeVoice);
             var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
-                'Джерело: ' + meta.source + ' · ' + meta.quality
+                'Джерело: ' + [meta.source, meta.quality].filter(Boolean).join(' · ')
             );
             bindSelectorEvents(sourceBtn, openSourceDrawer);
             controlsEl.append(sourceBtn);
@@ -463,7 +484,12 @@
             card.append($('<div class="ua-local-card-title"></div>').text(movieTitle));
             card.append(
                 $('<div class="ua-local-card-sub"></div>').text(
-                    meta.source + ' · ' + meta.quality + (hasSubtitles(activeVoice) ? ' · SUB' : '')
+                    [
+                        meta.source,
+                        meta.quality,
+                        meta.releaseType,
+                        hasSubtitles(activeVoice) ? 'SUB' : ''
+                    ].filter(Boolean).join(' · ')
                 )
             );
 

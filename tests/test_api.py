@@ -56,6 +56,10 @@ def test_plugin_js_dynamic_api_url() -> None:
     assert "var PLUGIN_TITLE = 'Дивитись UA';" in resp.text
     assert "buildSearchUrl" in resp.text
     assert "prefetchMovie" in resp.text
+    assert "var quality = '';" in resp.text
+    assert "var releaseType = '';" in resp.text
+    assert ": '1080p';" not in resp.text
+    assert ": 'BDRip';" not in resp.text
     assert "Lampa.Component.add('ua_local'" in resp.text
 
 
@@ -504,3 +508,34 @@ def test_uafilms_sse_grace_window_and_complete_exit() -> None:
     elapsed2 = time.monotonic() - t1
     assert len(sources2) == 1
     assert elapsed2 < 0.5
+
+
+def test_uafilms_duplicate_voice_labels_numbered() -> None:
+    payload = {
+        "sources": [
+            {
+                "url": "https://films.aartzz.pp.ua/master.m3u8?cdn=ashdi&id=228551",
+                "quality": "Auto",
+                "studio": {"name": "Postmodern"},
+                "provider": {"id": "ashdi", "name": "Ashdi"},
+            },
+            {
+                "url": "https://films.aartzz.pp.ua/master.m3u8?cdn=ashdi&id=221055",
+                "quality": "Auto",
+                "studio": {"name": "DniproFilm"},
+                "provider": {"id": "ashdi", "name": "Ashdi"},
+            },
+            {
+                "url": "https://films.aartzz.pp.ua/master.m3u8?cdn=ashdi&id=228556",
+                "quality": "Auto",
+                "studio": {"name": "Postmodern"},
+                "provider": {"id": "ashdi", "name": "Ashdi"},
+            },
+        ]
+    }
+    voices = UafilmsParser._map_sources_to_voices(payload)
+    assert [v.name for v in voices] == [
+        "Ashdi · Postmodern (Auto) #1",
+        "Ashdi · DniproFilm (Auto)",
+        "Ashdi · Postmodern (Auto) #2",
+    ]

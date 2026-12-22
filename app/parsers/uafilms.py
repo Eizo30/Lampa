@@ -195,6 +195,17 @@ class UafilmsParser(BaseParser):
 
             voices.append(MovieVoice(name=label, url=url, subtitles=src_subs))
 
+        counts: dict[str, int] = {}
+        for v in voices:
+            counts[v.name] = counts.get(v.name, 0) + 1
+
+        seen_idx: dict[str, int] = {}
+        for v in voices:
+            if counts[v.name] > 1:
+                idx = seen_idx.get(v.name, 0) + 1
+                seen_idx[v.name] = idx
+                v.name = f"{v.name} #{idx}"
+
         return voices
 
     async def _resolve_media_id(
