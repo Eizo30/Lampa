@@ -696,6 +696,15 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "#e5a00d" in plugin_resp.text
     assert "openProfileDrawer" in plugin_resp.text
     assert "syncNativeLampaHistory" in plugin_resp.text
+    assert "PlayerVideo" in plugin_resp.text
+    assert "hover:long" in plugin_resp.text
+    assert "isExternalPlayer" in plugin_resp.text
+    assert "activeComponentRefresh" in plugin_resp.text
+    assert "✓ Переглянуто" in plugin_resp.text
+    assert "isSeasonFullyWatched" in plugin_resp.text
+    assert ".ua-local-season-btn.is-watched" in plugin_resp.text
+    assert "Array.isArray(already.history)" in plugin_resp.text
+    assert "visibilitychange" in plugin_resp.text
 
     # Profiles CRUD
     created = client.post("/profiles", json={"name": "Віталій"})

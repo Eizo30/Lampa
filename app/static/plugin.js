@@ -14,8 +14,12 @@
     var prefetchedUrls = {};
     var profilesCache = [];
     var activePlayback = null;
+    var activeComponentRefresh = null;
     var lastProgressPushTs = 0;
     var playerListenerBound = false;
+    var historyAutoSyncBound = false;
+    var lastHistorySyncTs = 0;
+    var lastHistorySyncProfile = '';
 
     function injectStyles() {
         if (document.getElementById('ua-local-styles')) return;
@@ -50,6 +54,8 @@
             '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.65em; margin-bottom: 1.4em; }',
             '.ua-local-season-btn { padding: 0.5em 1.1em; border-radius: 2em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.95em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s; border: 2px solid transparent; }',
             '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.24); border-color: #e5a00d; color: #ffd166; }',
+            '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.85); color: #6ee7b7; }',
+            '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.36); border-color: #e5a00d; color: #fff; }',
             '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111; transform: scale(1.04); }',
 
             /* Movie preview card */
@@ -60,15 +66,20 @@
             '.ua-local-movie-card.focus .ua-local-thumb, .ua-local-ep-card.focus .ua-local-thumb { border-color: #fff; transform: scale(1.02); }',
             '.ua-local-play-circle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 3.4em; height: 3.4em; border-radius: 50%; background: rgba(0,0,0,0.62); border: 2px solid rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 1.15em; color: #fff; padding-left: 0.15em; }',
             '.ua-local-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.22); }',
-            '.ua-local-progress-fill { height: 100%; background: #fff; }',
+            '.ua-local-progress-fill { height: 100%; background: #e5a00d; }',
+            '.ua-local-progress-fill.is-done { background: #10b981; }',
             '.ua-local-card-title { margin-top: 0.6em; font-size: 1.05em; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
             '.ua-local-card-sub { margin-top: 0.22em; font-size: 0.85em; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
 
             /* Episodes 4-column grid */
             '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.15em; }',
             '.ua-local-ep-card { cursor: pointer; min-width: 0; }',
+            '.ua-local-ep-card.is-watched .ua-local-thumb { filter: brightness(0.62) saturate(0.65); }',
+            '.ua-local-ep-card.is-watched.focus .ua-local-thumb { filter: none; }',
+            '.ua-local-ep-card.is-watched .ua-local-card-title { color: rgba(255, 255, 255, 0.58); }',
             '.ua-local-ep-num { position: absolute; left: 0.45em; bottom: 0.25em; font-size: 2.1em; font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,0.85); z-index: 1; }',
-            '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; width: 1.7em; height: 1.7em; border-radius: 50%; background: rgba(255,255,255,0.92); color: #111; font-size: 0.85em; font-weight: 800; display: flex; align-items: center; justify-content: center; z-index: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }',
+            '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(16, 185, 129, 0.94); color: #fff; font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.55); }',
+            '.ua-local-ep-inprogress { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(229, 160, 13, 0.92); color: #111; font-size: 0.78em; font-weight: 800; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.45); }',
 
             /* Status / Empty / Error */
             '.ua-local-status { padding: 2em 0; font-size: 1.15em; color: rgba(255,255,255,0.78); }'
@@ -168,8 +179,15 @@
         }
     }
 
-    function syncNativeLampaHistory(profileId) {
+    function syncNativeLampaHistory(profileId, force) {
         if (!profileId || !Lampa.Favorite || typeof Lampa.Favorite.add !== 'function') return;
+        var now = Date.now();
+        if (!force && profileId === lastHistorySyncProfile && (now - lastHistorySyncTs) < 10000) {
+            return;
+        }
+        lastHistorySyncTs = now;
+        lastHistorySyncProfile = profileId;
+
         var url = API_URL + '/history/' + encodeURIComponent(profileId) + '?limit=50';
         var handle = function (data) {
             if (!data || !Array.isArray(data.items)) return;
@@ -196,7 +214,10 @@
                     if (!cardObj.backdrop_path && item.backdrop_path) cardObj.backdrop_path = item.backdrop_path;
 
                     var already = Lampa.Favorite.check && Lampa.Favorite.check(cardObj);
-                    if (!already || !already.history) {
+                    var inHistory = already && Array.isArray(already.history)
+                        ? already.history.length > 0
+                        : Boolean(already && already.history);
+                    if (!inHistory) {
                         Lampa.Favorite.add('history', cardObj, 100);
                     }
                 } catch (err) {}
@@ -213,53 +234,97 @@
         }
     }
 
+    function bindHistoryAutoSync() {
+        if (historyAutoSyncBound) return;
+        historyAutoSyncBound = true;
+
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', function () {
+                if (!document.hidden) syncNativeLampaHistory(getActiveProfileId(), false);
+            });
+        }
+        if (Lampa.Listener && typeof Lampa.Listener.follow === 'function') {
+            Lampa.Listener.follow('activity', function (e) {
+                if (
+                    e && e.type === 'start' &&
+                    (e.component === 'bookmarks' || e.component === 'favorite' || e.component === 'history')
+                ) {
+                    syncNativeLampaHistory(getActiveProfileId(), false);
+                }
+            });
+        }
+        setInterval(function () {
+            if (typeof document === 'undefined' || !document.hidden) {
+                syncNativeLampaHistory(getActiveProfileId(), false);
+            }
+        }, 60000);
+    }
+
+    function isExternalPlayer() {
+        try {
+            var p = String(Lampa.Storage.get('player', 'inner') || 'inner').toLowerCase();
+            return p !== 'inner' && p !== 'html5' && p !== '';
+        } catch (err) {
+            return false;
+        }
+    }
+
+    function flushActivePlayback(data, force) {
+        if (!activePlayback) return;
+        var now = Date.now();
+        if (!force && now - lastProgressPushTs < 15000) return;
+        lastProgressPushTs = now;
+
+        var timeSec = 0;
+        var durationSec = 0;
+        var percent = activePlayback.percent || 0;
+
+        try {
+            if (data && typeof data.current === 'number') timeSec = data.current;
+            if (data && typeof data.duration === 'number') durationSec = data.duration;
+            if ((!timeSec || !durationSec) && activePlayback.hash && Lampa.Timeline && typeof Lampa.Timeline.view === 'function') {
+                var tl = Lampa.Timeline.view(activePlayback.hash);
+                if (tl) {
+                    if (!timeSec && typeof tl.time === 'number') timeSec = tl.time;
+                    if (!durationSec && typeof tl.duration === 'number') durationSec = tl.duration;
+                    if (typeof tl.percent === 'number' && tl.percent > 0) percent = Math.round(tl.percent);
+                }
+            }
+        } catch (err) {}
+
+        if (durationSec > 0 && timeSec > 0) {
+            percent = Math.min(100, Math.max(0, Math.round((timeSec / durationSec) * 100)));
+        }
+        activePlayback.percent = percent;
+
+        var payload = Object.assign({}, activePlayback.meta, {
+            time: timeSec,
+            duration: durationSec,
+            percent: percent
+        });
+        sendProgressToServer(activePlayback.profileId, payload);
+    }
+
     function bindGlobalPlayerListener() {
         if (playerListenerBound) return;
         if (!Lampa.Player || !Lampa.Player.listener || typeof Lampa.Player.listener.follow !== 'function') return;
         playerListenerBound = true;
 
-        var flushProgress = function (data, force) {
-            if (!activePlayback) return;
-            var now = Date.now();
-            if (!force && now - lastProgressPushTs < 15000) return;
-            lastProgressPushTs = now;
-
-            var timeSec = 0;
-            var durationSec = 0;
-            var percent = activePlayback.percent || 0;
-
-            try {
-                if (data && typeof data.current === 'number') timeSec = data.current;
-                if (data && typeof data.duration === 'number') durationSec = data.duration;
-                if ((!timeSec || !durationSec) && activePlayback.hash && Lampa.Timeline && typeof Lampa.Timeline.view === 'function') {
-                    var tl = Lampa.Timeline.view(activePlayback.hash);
-                    if (tl) {
-                        if (!timeSec && typeof tl.time === 'number') timeSec = tl.time;
-                        if (!durationSec && typeof tl.duration === 'number') durationSec = tl.duration;
-                        if (typeof tl.percent === 'number' && tl.percent > 0) percent = Math.round(tl.percent);
-                    }
-                }
-            } catch (err) {}
-
-            if (durationSec > 0 && timeSec > 0) {
-                percent = Math.min(100, Math.max(0, Math.round((timeSec / durationSec) * 100)));
-            }
-            activePlayback.percent = percent;
-
-            var payload = Object.assign({}, activePlayback.meta, {
-                time: timeSec,
-                duration: durationSec,
-                percent: percent
+        if (Lampa.PlayerVideo && Lampa.PlayerVideo.listener && typeof Lampa.PlayerVideo.listener.follow === 'function') {
+            Lampa.PlayerVideo.listener.follow('timeupdate', function (e) {
+                flushActivePlayback(e, false);
             });
-            sendProgressToServer(activePlayback.profileId, payload);
-        };
+        }
 
         Lampa.Player.listener.follow('timeupdate', function (e) {
-            flushProgress(e, false);
+            flushActivePlayback(e, false);
         });
         Lampa.Player.listener.follow('destroy', function (e) {
-            flushProgress(e, true);
+            flushActivePlayback(e, true);
             activePlayback = null;
+            if (typeof activeComponentRefresh === 'function') {
+                setTimeout(activeComponentRefresh, 150);
+            }
         });
     }
 
@@ -300,7 +365,7 @@
         return { hash: hash, percent: 0, time: 0, duration: 0 };
     }
 
-    function getWatchProgress(key, timelineHash, remotePercent) {
+    function getWatchProgress(key, timelineHash, remotePercent, legacyKey) {
         var best = typeof remotePercent === 'number' && remotePercent > 0 ? Math.round(remotePercent) : 0;
         if (timelineHash) {
             var tl = getTimelineData(timelineHash);
@@ -313,8 +378,15 @@
 
         var map = getWatchedMap();
         var entry = map[key];
-        if (!entry) return 0;
-        if (typeof entry === 'object' && typeof entry.progress === 'number') return entry.progress;
+        if (entry && typeof entry === 'object' && typeof entry.progress === 'number') {
+            return entry.progress;
+        }
+        if (legacyKey && getActiveProfileId() === 'default') {
+            var legacyEntry = map[legacyKey];
+            if (legacyEntry && typeof legacyEntry === 'object' && typeof legacyEntry.progress === 'number') {
+                return legacyEntry.progress;
+            }
+        }
         return 0;
     }
 
@@ -803,7 +875,7 @@
                             if (created && created.id) {
                                 setActiveProfileId(created.id);
                                 loadProfilesList(function () {
-                                    syncNativeLampaHistory(created.id);
+                                    syncNativeLampaHistory(created.id, true);
                                     fetchRemoteMediaHistory(function () {
                                         if (currentData) applySavedVoiceAndSeason(currentData);
                                         lastFocused = null;
@@ -855,7 +927,7 @@
                             return;
                         }
                         setActiveProfileId(item.profileId);
-                        syncNativeLampaHistory(item.profileId);
+                        syncNativeLampaHistory(item.profileId, true);
                         fetchRemoteMediaHistory(function () {
                             if (currentData) applySavedVoiceAndSeason(currentData);
                             lastFocused = null;
@@ -911,8 +983,9 @@
             thumb.append('<div class="ua-local-play-circle">▶</div>');
 
             if (progress > 0) {
+                var movieFillCls = progress >= 85 ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
                 thumb.append(
-                    '<div class="ua-local-progress"><div class="ua-local-progress-fill" style="width:' +
+                    '<div class="ua-local-progress"><div class="' + movieFillCls + '" style="width:' +
                         progress +
                         '%"></div></div>'
                 );
@@ -932,8 +1005,15 @@
             );
 
             bindSelectorEvents(card, function () {
-                markWatched(watchKey, progress);
-                startPlaybackTracking(itemKey, tlHash, activeVoice.name, '', '', progress);
+                var external = isExternalPlayer();
+                var startPct = external ? 100 : progress;
+                markWatched(watchKey, startPct);
+                if (external && Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
+                    try {
+                        Lampa.Timeline.update({ hash: tlHash, time: 0, duration: 0, percent: 100 });
+                    } catch (err) {}
+                }
+                startPlaybackTracking(itemKey, tlHash, activeVoice.name, '', '', startPct);
                 var subs = formatPlayerSubtitles(activeVoice.subtitles);
                 var playPayload = {
                     title: movieTitle,
@@ -942,10 +1022,29 @@
                 };
                 if (subs) playPayload.subtitles = subs;
                 Lampa.Player.play(playPayload);
+                if (external) renderContent();
             });
 
             wrap.append(card);
             bodyEl.append(wrap);
+        }
+
+        function isSeasonFullyWatched(season) {
+            if (!season || !season.episodes || !season.episodes.length) return false;
+            for (var i = 0; i < season.episodes.length; i++) {
+                var ep = season.episodes[i];
+                var itemKey = buildItemKey('tv', season.name, ep.name, i);
+                var watchKey = getEpisodeWatchKey(movie, season.name, ep.name);
+                var legacyWatchKey = getShowKey(movie) + '::' + (season.name || '') + '::' + (ep.name || '');
+                var epHash = buildTimelineHash(movie, itemKey);
+                var epRemotePct = (remoteHistory && remoteHistory.progress && remoteHistory.progress[itemKey])
+                    ? remoteHistory.progress[itemKey].percent
+                    : 0;
+                if (getWatchProgress(watchKey, epHash, epRemotePct, legacyWatchKey) < 85) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         function renderTvView(activeVoice) {
@@ -956,9 +1055,11 @@
             if (seasons.length) {
                 var seasonsRow = $('<div class="ua-local-seasons"></div>');
                 seasons.forEach(function (season, sIdx) {
+                    var seasonWatched = isSeasonFullyWatched(season);
                     var sBtn = $('<div class="ua-local-season-btn selector"></div>').text(
-                        cleanSeasonLabel(season.name)
+                        cleanSeasonLabel(season.name) + (seasonWatched ? ' ✓' : '')
                     );
+                    if (seasonWatched) sBtn.addClass('is-watched');
                     if (sIdx === selectedSeasonIdx) sBtn.addClass('is-active');
 
                     bindSelectorEvents(sBtn, function () {
@@ -996,15 +1097,17 @@
             episodes.forEach(function (ep, epIdx) {
                 var epItemKey = buildItemKey('tv', activeSeason.name, ep.name, epIdx);
                 var watchKey = getEpisodeWatchKey(movie, activeSeason.name, ep.name);
+                var legacyWatchKey = getShowKey(movie) + '::' + (activeSeason.name || '') + '::' + (ep.name || '');
                 var epHash = buildTimelineHash(movie, epItemKey);
                 var epRemotePct = (remoteHistory && remoteHistory.progress && remoteHistory.progress[epItemKey])
                     ? remoteHistory.progress[epItemKey].percent
                     : 0;
-                var progress = getWatchProgress(watchKey, epHash, epRemotePct);
+                var progress = getWatchProgress(watchKey, epHash, epRemotePct, legacyWatchKey);
                 var watched = progress >= 85;
                 var epNum = extractEpisodeNumber(ep.name, epIdx);
 
                 var card = $('<div class="ua-local-ep-card selector"></div>');
+                if (watched) card.addClass('is-watched');
                 var thumb = $('<div class="ua-local-thumb"></div>');
                 var epThumbUrl = ep.image || backdropUrl;
                 if (epThumbUrl) {
@@ -1013,11 +1116,14 @@
 
                 thumb.append($('<div class="ua-local-ep-num"></div>').text(epNum));
                 if (watched) {
-                    thumb.append('<div class="ua-local-ep-watched">✓</div>');
+                    thumb.append('<div class="ua-local-ep-watched">✓ Переглянуто</div>');
+                } else if (progress > 0) {
+                    thumb.append($('<div class="ua-local-ep-inprogress"></div>').text(progress + '%'));
                 }
                 if (progress > 0) {
+                    var fillCls = watched ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
                     thumb.append(
-                        '<div class="ua-local-progress"><div class="ua-local-progress-fill" style="width:' +
+                        '<div class="ua-local-progress"><div class="' + fillCls + '" style="width:' +
                             progress +
                             '%"></div></div>'
                     );
@@ -1031,8 +1137,63 @@
                 card.append($('<div class="ua-local-card-title"></div>').text(ep.name));
                 card.append($('<div class="ua-local-card-sub"></div>').text(subParts.join(' · ')));
 
+                card.on('hover:long', function () {
+                    var nextPct = watched ? 0 : 100;
+                    var actionLabel = watched ? 'Зняти позначку перегляду' : 'Позначити переглянутою ✓';
+                    Lampa.Select.show({
+                        title: ep.name,
+                        items: [{ title: actionLabel, value: nextPct }],
+                        onSelect: function (chosen) {
+                            var pct = chosen.value;
+                            markWatched(watchKey, pct);
+                            if (Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
+                                try {
+                                    Lampa.Timeline.update({ hash: epHash, time: 0, duration: 0, percent: pct });
+                                } catch (err) {}
+                            }
+                            if (remoteHistory && remoteHistory.progress) {
+                                remoteHistory.progress[epItemKey] = {
+                                    time: 0,
+                                    duration: 0,
+                                    percent: pct,
+                                    updated_at: Date.now() / 1000
+                                };
+                            }
+                            sendProgressToServer(getActiveProfileId(), {
+                                media_id: mediaId,
+                                media_type: 'tv',
+                                item_key: epItemKey,
+                                time: 0,
+                                duration: 0,
+                                percent: pct,
+                                title: movieTitle,
+                                original_title: originalTitle,
+                                year: movieYear,
+                                poster_path: movie.poster_path || '',
+                                backdrop_path: movie.backdrop_path || '',
+                                last_voice: activeVoice.name,
+                                last_season: cleanSeasonLabel(activeSeason.name),
+                                last_episode: ep.name,
+                                movie_card: compactCard
+                            });
+                            renderContent();
+                            Lampa.Controller.toggle('content');
+                        },
+                        onBack: function () {
+                            Lampa.Controller.toggle('content');
+                        }
+                    });
+                });
+
                 bindSelectorEvents(card, function () {
-                    markWatched(watchKey, progress);
+                    var external = isExternalPlayer();
+                    var startPct = external ? 100 : progress;
+                    markWatched(watchKey, startPct);
+                    if (external && Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
+                        try {
+                            Lampa.Timeline.update({ hash: epHash, time: 0, duration: 0, percent: 100 });
+                        } catch (err) {}
+                    }
                     saveLastState(movie, activeVoice.name, activeSeason.name);
                     startPlaybackTracking(
                         epItemKey,
@@ -1040,7 +1201,7 @@
                         activeVoice.name,
                         cleanSeasonLabel(activeSeason.name),
                         ep.name,
-                        progress
+                        startPct
                     );
 
                     if (String(ep.url || '').indexOf('uafilms://tv/') === 0) {
@@ -1074,6 +1235,7 @@
                                     };
                                     if (singleSubs) singlePlay.subtitles = singleSubs;
                                     Lampa.Player.play(singlePlay);
+                                    if (external) renderContent();
                                     return;
                                 }
                                 Lampa.Select.show({
@@ -1099,6 +1261,7 @@
                                         };
                                         if (chosenSubs) chosenPlay.subtitles = chosenSubs;
                                         Lampa.Player.play(chosenPlay);
+                                        if (external) renderContent();
                                     },
                                     onBack: function () {
                                         Lampa.Controller.toggle('content');
@@ -1114,6 +1277,7 @@
 
                     Lampa.Player.play(playlist[epIdx]);
                     Lampa.Player.playlist(playlist);
+                    if (external) renderContent();
                 });
 
                 grid.append(card);
@@ -1184,8 +1348,13 @@
             );
         }
 
+        function refreshCurrentView() {
+            if (currentData) renderContent();
+        }
+
         this.create = function () {
             injectStyles();
+            activeComponentRefresh = refreshCurrentView;
 
             innerEl.append(heroEl, controlsEl, bodyEl);
             pageEl.append(backdropEl, innerEl);
@@ -1196,6 +1365,11 @@
         };
 
         this.start = function () {
+            activeComponentRefresh = refreshCurrentView;
+            if (activePlayback) {
+                flushActivePlayback(null, true);
+                activePlayback = null;
+            }
             if (currentData) {
                 renderContent();
             }
@@ -1233,6 +1407,9 @@
         };
 
         this.destroy = function () {
+            if (activeComponentRefresh === refreshCurrentView) {
+                activeComponentRefresh = null;
+            }
             network.clear();
             scroll.destroy();
             pageEl.remove();
@@ -1285,9 +1462,10 @@
     function startPlugin() {
         Lampa.Component.add('ua_local', UaLocalComponent);
         bindGlobalPlayerListener();
+        bindHistoryAutoSync();
         attachMovieCardButton();
         loadProfilesList(function () {
-            syncNativeLampaHistory(getActiveProfileId());
+            syncNativeLampaHistory(getActiveProfileId(), true);
         });
     }
 
