@@ -698,7 +698,9 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "syncNativeLampaHistory" in plugin_resp.text
     assert "PlayerVideo" in plugin_resp.text
     assert "hover:long" in plugin_resp.text
-    assert "isExternalPlayer" in plugin_resp.text
+    assert "isExternalPlayer" not in plugin_resp.text
+    assert "createTrackedTimeline" in plugin_resp.text
+    assert "Lampa.Timeline.listener" in plugin_resp.text
     assert "activeComponentRefresh" in plugin_resp.text
     assert "✓ Переглянуто" in plugin_resp.text
     assert "isSeasonFullyWatched" in plugin_resp.text
