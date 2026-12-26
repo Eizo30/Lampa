@@ -33,88 +33,104 @@
         var style = document.createElement('style');
         style.id = 'ua-local-styles';
         style.textContent = [
-            '.ua-local-page { position: relative; padding: 0.9em 2.2em 3em; color: #fff; }',
-            '.ua-local-backdrop { position: absolute; top: 0; left: 0; right: 0; height: 14.5em; overflow: hidden; pointer-events: none; z-index: 0; }',
-            '.ua-local-backdrop-img { position: absolute; inset: 0; background-size: cover; background-position: center 22%; opacity: 0.36; }',
-            '.ua-local-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(16,18,22,0.78) 0%, rgba(16,18,22,0.36) 55%, rgba(16,18,22,0.14) 100%), linear-gradient(to bottom, rgba(16,18,22,0.06) 0%, rgba(16,18,22,0.72) 68%, rgba(16,18,22,0.98) 100%); }',
-            '.ua-local-inner { position: relative; z-index: 1; }',
+            /* 2-column split TV layout */
+            '.ua-local-split { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; background: #10151e; color: #f3f4f6; box-sizing: border-box; }',
+            '.ua-local-sidebar { width: 29%; min-width: 16em; max-width: 24em; flex-shrink: 0; background: #141a24; border-right: 1px solid rgba(255,255,255,0.07); padding: 1.15em 1.25em 1.4em; display: flex; flex-direction: column; gap: 0.72em; overflow: hidden; box-sizing: border-box; }',
+            '.ua-local-main { flex: 1; min-width: 0; height: 100%; overflow: hidden; position: relative; box-sizing: border-box; }',
+            '.ua-local-main > .scroll { height: 100%; }',
+            '.ua-local-right-inner { padding: 1.15em 1.6em 3em; box-sizing: border-box; }',
 
-            /* Header */
-            '.ua-local-hero { display: flex; align-items: flex-start; gap: 1.25em; margin-bottom: 1em; }',
-            '.ua-local-poster { width: 5.5em; height: 8.2em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); }',
-            '.ua-local-hero-info { flex: 1; min-width: 0; padding-top: 0.08em; }',
-            '.ua-local-title { font-size: 1.75em; font-weight: 700; line-height: 1.15; margin-bottom: 0.25em; }',
-            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.48em; font-size: 0.92em; color: rgba(255,255,255,0.78); margin-bottom: 0.45em; }',
-            '.ua-local-meta-dot { opacity: 0.5; }',
-            '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.25em; font-weight: 700; color: #fbbf24; }',
-            '.ua-local-quality-badge { display: inline-block; padding: 0.12em 0.55em; border: 1px solid rgba(255,255,255,0.45); border-radius: 0.35em; font-size: 0.85em; font-weight: 600; color: #fff; background: rgba(255,255,255,0.08); }',
-            '.ua-local-overview { font-size: 0.9em; line-height: 1.38; color: rgba(255,255,255,0.72); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 64em; }',
+            /* Sidebar poster & meta */
+            '.ua-local-poster { width: 8em; height: 11.8em; border-radius: 0.55em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
+            '.ua-local-poster-empty { width: 8em; height: 11.8em; border-radius: 0.55em; flex-shrink: 0; background: #263142; border: 1px solid rgba(255,255,255,0.08); }',
+            '.ua-local-title { font-size: 1.5em; font-weight: 700; line-height: 1.18; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; font-size: 0.85em; color: rgba(255,255,255,0.68); }',
+            '.ua-local-meta-dot { opacity: 0.45; }',
+            '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.2em; font-weight: 700; color: #fbbf24; }',
+            '.ua-local-quality-badge { display: inline-block; padding: 0.08em 0.45em; border: 1px solid rgba(255,255,255,0.35); border-radius: 0.3em; font-size: 0.82em; font-weight: 600; color: #fff; background: rgba(255,255,255,0.08); }',
+            '.ua-local-overview { font-size: 0.88em; line-height: 1.38; color: rgba(255,255,255,0.66); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0.85em; }',
 
-            /* Controls row */
-            '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65em; margin-bottom: 0.85em; }',
-            '.ua-local-controls-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; }',
-            '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.44em 1em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
-            '.ua-local-pill-btn.focus { background: #fff; color: #111; }',
-            '.ua-local-voice-btn { max-width: 22em; }',
-            '.ua-local-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }',
-            '.ua-local-continue-btn { background: rgba(229, 160, 13, 0.92); color: #111; border-color: #e5a00d; font-weight: 700; }',
-            '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111; }',
-            '.ua-local-profile-btn { padding: 0.32em 0.95em 0.32em 0.42em; border-color: rgba(255,255,255,0.22); }',
-            '.ua-local-avatar { width: 1.42em; height: 1.42em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 800; color: #fff; flex-shrink: 0; }',
+            /* Sidebar action buttons */
+            '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.2em; }',
+            '.ua-local-side-btn, .ua-local-pill-btn { display: flex; align-items: center; gap: 0.5em; width: 100%; padding: 0.6em 0.95em; border-radius: 0.6em; background: #1e2633; color: #f3f4f6; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; text-align: left; }',
+            '.ua-local-pill-btn { display: inline-flex; width: auto; }',
+            '.ua-local-side-btn.focus, .ua-local-pill-btn.focus { background: #fff; color: #111827; border-color: #fff; }',
+            '.ua-local-voice-btn { max-width: 100%; }',
+            '.ua-local-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }',
+            '.ua-local-continue-btn { background: #e5a00d; color: #111827; border-color: #e5a00d; font-weight: 700; }',
+            '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111827; }',
+            '.ua-local-profile-btn { padding: 0.45em 0.85em 0.45em 0.55em; border-color: rgba(255,255,255,0.12); }',
+            '.ua-local-avatar { width: 1.5em; height: 1.5em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 800; color: #fff; flex-shrink: 0; }',
 
-            /* Seasons row */
-            '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.55em; margin-bottom: 0.8em; }',
-            '.ua-local-season-btn { padding: 0.36em 0.92em; border-radius: 1.6em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
-            '.ua-local-season-count { opacity: 0.68; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
-            '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.24); border-color: #e5a00d; color: #ffd166; }',
-            '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.85); color: #6ee7b7; }',
-            '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.36); border-color: #e5a00d; color: #fff; }',
-            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111; }',
+            /* Seasons & filter pills row */
+            '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.5em; margin-bottom: 0.95em; }',
+            '.ua-local-season-btn { padding: 0.4em 0.9em; border-radius: 0.58em; background: #1e2633; color: #d1d5db; font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
+            '.ua-local-season-count { opacity: 0.7; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
+            '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.22); border-color: #e5a00d; color: #ffd166; }',
+            '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.75); color: #6ee7b7; }',
+            '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.34); border-color: #e5a00d; color: #fff; }',
+            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111827; }',
             '.ua-local-season-btn.focus .ua-local-season-count { opacity: 0.8; }',
-            '.ua-local-section-title { font-size: 0.98em; font-weight: 700; color: rgba(255,255,255,0.9); margin-bottom: 0.65em; }',
+            '.ua-local-section-title { font-size: 0.9em; font-weight: 700; color: rgba(255,255,255,0.78); margin-bottom: 0.6em; }',
 
-            /* Unified cards (movie + episodes) */
-            '.ua-local-movie-wrap { max-width: 28em; }',
-            '.ua-local-movie-card, .ua-local-ep-card { cursor: pointer; min-width: 0; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.75em; overflow: hidden; box-sizing: border-box; contain: layout style paint; }',
-            '.ua-local-movie-card.focus, .ua-local-ep-card.focus { border-color: #fff; background: rgba(255,255,255,0.14); }',
-            '.ua-local-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: rgba(255,255,255,0.08); background-size: cover; background-position: center; border: none; border-radius: 0; box-sizing: border-box; }',
-            '.ua-local-thumb::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.12) 55%, rgba(0,0,0,0.25) 100%); }',
-            '.ua-local-play-circle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 3.4em; height: 3.4em; border-radius: 50%; background: rgba(0,0,0,0.62); border: 2px solid rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 1.15em; color: #fff; padding-left: 0.15em; }',
-            '.ua-local-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.22); z-index: 2; }',
+            /* Episode & Voice row lists */
+            '.ua-local-ep-list, .ua-local-voice-list { display: flex; flex-direction: column; gap: 0.6em; }',
+            '.ua-local-ep-row, .ua-local-voice-row { display: flex; align-items: center; gap: 0.95em; padding: 0.58em 0.8em; background: #1e2633; border: 2px solid rgba(255,255,255,0.05); border-radius: 0.72em; cursor: pointer; box-sizing: border-box; contain: layout style paint; }',
+            '.ua-local-ep-row.focus, .ua-local-voice-row.focus { background: #fff; border-color: #fff; color: #111827; }',
+            '.ua-local-ep-row.is-watched .ua-local-row-thumb { opacity: 0.52; }',
+            '.ua-local-ep-row.is-watched.focus .ua-local-row-thumb { opacity: 1; }',
+            '.ua-local-ep-row.is-watched .ua-local-row-title, .ua-local-voice-row.is-watched .ua-local-row-title { color: rgba(255,255,255,0.68); }',
+            '.ua-local-ep-row.focus .ua-local-row-title, .ua-local-voice-row.focus .ua-local-row-title { color: #111827; }',
+            '.ua-local-ep-row.focus .ua-local-row-sub, .ua-local-voice-row.focus .ua-local-row-sub { color: #374151; }',
+            '.ua-local-ep-row.focus .ua-local-ep-time, .ua-local-voice-row.focus .ua-local-ep-time { color: #1f2937; }',
+            '.ua-local-ep-row.focus .ua-local-row-check, .ua-local-voice-row.focus .ua-local-row-check { color: #059669; }',
+            '.ua-local-ep-row.focus .ua-local-row-play, .ua-local-voice-row.focus .ua-local-row-play { color: #111827; }',
+            '.ua-local-ep-row.focus .ua-local-voice-icon, .ua-local-voice-row.focus .ua-local-voice-icon { background: #e5e7eb; color: #111827; }',
+            '.ua-local-voice-row.focus .ua-local-t-badge { background: #e5e7eb; border-color: #cbd5e1; color: #111827; }',
+            '.ua-local-voice-row.focus .ua-local-t-badge.is-uk { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }',
+            '.ua-local-voice-row.focus .ua-local-t-badge.is-hdr { background: #fef3c7; border-color: #fcd34d; color: #92400e; }',
+
+            /* Row thumbnail & fallback */
+            '.ua-local-row-thumb { position: relative; width: 9.2em; aspect-ratio: 16 / 9; flex-shrink: 0; border-radius: 0.48em; overflow: hidden; background: #2c3849; background-size: cover; background-position: center; }',
+            '.ua-local-row-num-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 1.55em; font-weight: 800; color: #fff; background: #36455a; }',
+            '.ua-local-ep-num { position: absolute; left: 0.38em; bottom: 0.45em; padding: 0.1em 0.42em; border-radius: 0.28em; background: rgba(0,0,0,0.78); font-size: 0.85em; font-weight: 800; line-height: 1.15; color: #fff; z-index: 2; }',
+            '.ua-local-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.45); z-index: 2; }',
             '.ua-local-progress-fill { height: 100%; background: #e5a00d; }',
             '.ua-local-progress-fill.is-done { background: #10b981; }',
-            '.ua-local-card-body { padding: 0.55em 0.72em 0.65em; }',
-            '.ua-local-card-title { margin-top: 0; font-size: 1.02em; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-            '.ua-local-card-sub { margin-top: 0.25em; font-size: 0.84em; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
 
-            /* Episodes 4-column grid */
-            '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1em; }',
-            '.ua-local-ep-card.is-watched .ua-local-thumb, .ua-local-movie-card.is-watched .ua-local-thumb { opacity: 0.55; }',
-            '.ua-local-ep-card.is-watched.focus .ua-local-thumb, .ua-local-movie-card.is-watched.focus .ua-local-thumb { opacity: 1; }',
-            '.ua-local-ep-card.is-watched .ua-local-card-title, .ua-local-movie-card.is-watched .ua-local-card-title { color: rgba(255, 255, 255, 0.58); }',
-            '.ua-local-ep-num { position: absolute; left: 0.5em; bottom: 0.55em; padding: 0.16em 0.48em; border-radius: 0.34em; background: rgba(0,0,0,0.74); font-size: 1.02em; font-weight: 800; line-height: 1.1; color: #fff; z-index: 2; }',
-            '.ua-local-ep-time { position: absolute; right: 0.5em; bottom: 0.55em; padding: 0.16em 0.48em; border-radius: 0.34em; background: rgba(0,0,0,0.76); font-size: 0.78em; font-weight: 700; line-height: 1.15; color: #fff; z-index: 2; }',
-            '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(16, 185, 129, 0.94); color: #fff; font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; z-index: 2; }',
-            '.ua-local-ep-inprogress { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(229, 160, 13, 0.92); color: #111; font-size: 0.78em; font-weight: 800; z-index: 2; }',
+            /* Row text & icons */
+            '.ua-local-voice-icon { position: relative; width: 3.4em; height: 2.9em; border-radius: 0.5em; flex-shrink: 0; background: #283344; color: #e5a00d; display: flex; align-items: center; justify-content: center; font-size: 1.1em; overflow: hidden; }',
+            '.ua-local-row-info { flex: 1; min-width: 0; }',
+            '.ua-local-row-title { font-size: 1.02em; font-weight: 700; line-height: 1.25; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+            '.ua-local-row-sub { margin-top: 0.25em; font-size: 0.84em; color: rgba(255,255,255,0.62); display: flex; flex-wrap: wrap; align-items: center; gap: 0.42em; }',
+            '.ua-local-ep-time { font-weight: 600; color: rgba(255,255,255,0.78); }',
+            '.ua-local-row-right { flex-shrink: 0; padding-right: 0.25em; display: flex; align-items: center; justify-content: center; }',
+            '.ua-local-row-check { font-size: 1.2em; font-weight: 800; color: #10b981; }',
+            '.ua-local-row-play { font-size: 0.95em; color: rgba(255,255,255,0.42); }',
 
             /* Torrents view */
-            '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.28); border-color: #10b981; color: #6ee7b7; }',
-            '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #111; }',
-            '.ua-local-torrent-list { display: flex; flex-direction: column; gap: 0.65em; }',
-            '.ua-local-torrent-card { cursor: pointer; padding: 0.85em 1.05em; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.7em; box-sizing: border-box; contain: layout style paint; }',
-            '.ua-local-torrent-card.focus { border-color: #fff; background: rgba(255,255,255,0.15); }',
-            '.ua-local-torrent-title { font-size: 0.98em; font-weight: 700; line-height: 1.3; margin-bottom: 0.42em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
-            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.48em; font-size: 0.84em; color: rgba(255,255,255,0.74); }',
-            '.ua-local-t-badge { display: inline-block; padding: 0.1em 0.48em; border-radius: 0.32em; font-size: 0.86em; font-weight: 700; border: 1px solid rgba(255,255,255,0.3); color: #fff; background: rgba(255,255,255,0.08); }',
-            '.ua-local-t-badge.is-uk { border-color: rgba(56,189,248,0.7); color: #7dd3fc; background: rgba(14,165,233,0.18); }',
-            '.ua-local-t-badge.is-hdr { border-color: rgba(245,158,11,0.7); color: #fcd34d; background: rgba(245,158,11,0.16); }',
+            '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.24); border-color: #10b981; color: #6ee7b7; }',
+            '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #111827; }',
+            '.ua-local-torrent-list { display: flex; flex-direction: column; gap: 0.6em; }',
+            '.ua-local-torrent-card { cursor: pointer; padding: 0.82em 1em; background: #1e2633; border: 2px solid rgba(255,255,255,0.05); border-radius: 0.7em; box-sizing: border-box; contain: layout style paint; }',
+            '.ua-local-torrent-card.focus { border-color: #fff; background: #fff; color: #111827; }',
+            '.ua-local-torrent-card.focus .ua-local-torrent-title { color: #111827; }',
+            '.ua-local-torrent-card.focus .ua-local-torrent-meta { color: #374151; }',
+            '.ua-local-torrent-card.focus .ua-local-t-badge { background: #e5e7eb; border-color: #cbd5e1; color: #111827; }',
+            '.ua-local-torrent-card.focus .ua-local-t-badge.is-uk { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }',
+            '.ua-local-torrent-card.focus .ua-local-t-badge.is-hdr { background: #fef3c7; border-color: #fcd34d; color: #92400e; }',
+            '.ua-local-torrent-card.focus .ua-local-t-seeds { color: #059669; }',
+            '.ua-local-torrent-card.focus .ua-local-t-seeds.is-low { color: #6b7280; }',
+            '.ua-local-torrent-title { font-size: 0.96em; font-weight: 700; line-height: 1.3; margin-bottom: 0.4em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; font-size: 0.84em; color: rgba(255,255,255,0.72); }',
+            '.ua-local-t-badge { display: inline-block; padding: 0.08em 0.45em; border-radius: 0.3em; font-size: 0.84em; font-weight: 700; border: 1px solid rgba(255,255,255,0.22); color: #e5e7eb; background: rgba(255,255,255,0.08); }',
+            '.ua-local-t-badge.is-uk { border-color: rgba(56,189,248,0.6); color: #7dd3fc; background: rgba(14,165,233,0.16); }',
+            '.ua-local-t-badge.is-hdr { border-color: rgba(229,160,13,0.6); color: #ffd166; background: rgba(229,160,13,0.18); }',
             '.ua-local-t-seeds { color: #34d399; font-weight: 700; }',
             '.ua-local-t-seeds.is-low { color: rgba(255, 255, 255, 0.42); font-weight: 600; }',
-            '.ua-local-torrent-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6em; margin-bottom: 0.9em; }',
-            '.ua-local-torrent-filters-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55em; }',
 
             /* Status / Empty / Error */
-            '.ua-local-status { padding: 2em 0; font-size: 1.15em; color: rgba(255,255,255,0.78); }'
+            '.ua-local-status { padding: 1.6em 0; font-size: 1.08em; color: rgba(255,255,255,0.74); }'
         ].join('\n');
 
         document.head.appendChild(style);
@@ -927,6 +943,16 @@
         return d ? (t + ' / ' + d) : t;
     }
 
+    function formatRemainingLabel(timeSec, durationSec) {
+        var t = Number(timeSec) || 0;
+        var d = Number(durationSec) || 0;
+        if (d > 0 && t > 0 && d > t) {
+            var remMin = Math.max(1, Math.round((d - t) / 60));
+            return 'Залишилось ' + remMin + ' хв';
+        }
+        return '';
+    }
+
     function hasSubtitles(item) {
         return Boolean(item && item.subtitles && item.subtitles.length);
     }
@@ -961,14 +987,17 @@
     function UaLocalComponent(object) {
         var network = new Lampa.Reguest();
         var scroll = new Lampa.Scroll({ mask: false, over: true });
-        var pageEl = $('<div class="ua-local-page"></div>');
-        var backdropEl = $('<div class="ua-local-backdrop"><div class="ua-local-backdrop-img"></div></div>');
-        var innerEl = $('<div class="ua-local-inner"></div>');
-        var heroEl = $('<div class="ua-local-hero"></div>');
-        var controlsEl = $('<div class="ua-local-controls"></div>');
+        var rootEl = $('<div class="ua-local-split"></div>');
+        var sidebarEl = $('<div class="ua-local-sidebar"></div>');
+        var mainColEl = $('<div class="ua-local-main"></div>');
+        var rightInnerEl = $('<div class="ua-local-right-inner"></div>');
+        var pillsEl = $('<div></div>');
         var bodyEl = $('<div></div>');
+        var controlsEl = $('<div class="ua-local-side-actions"></div>');
 
         var lastFocused = null;
+        var lastSidebarFocused = null;
+        var lastRightFocused = null;
         var lastFocusKey = '';
         var lastScrollRowY = -9999;
         var needsRenderOnStart = false;
@@ -976,6 +1005,7 @@
         var remoteHistory = null;
         var selectedVoiceIdx = 0;
         var selectedSeasonIdx = 0;
+        var selectedMovieSource = 'all';
         var torrentsData = null;
         var torrentsLoading = false;
 
@@ -987,13 +1017,27 @@
         var mediaId = getShowKey(movie);
         var compactCard = buildCompactMovieCard(movie);
         var posterUrl = resolveImageUrl(movie.poster_path, 'w342') || movie.img || '';
-        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w780') || posterUrl;
-        var thumbFallbackUrl = resolveImageUrl(movie.backdrop_path, 'w500') || posterUrl;
         var runtimeMinutes = (movie.episode_run_time && movie.episode_run_time[0]) || movie.runtime || 0;
+
+        function syncSplitHeight() {
+            try {
+                var node = rootEl[0];
+                if (!node) return;
+                var rect = node.getBoundingClientRect();
+                var top = rect && rect.top > 0 ? rect.top : 0;
+                var avail = Math.max(300, (window.innerHeight || 720) - top);
+                rootEl.css('height', avail + 'px');
+            } catch (err) {}
+            if (typeof scroll.height === 'function') scroll.height();
+        }
+
+        function onResize() {
+            syncSplitHeight();
+        }
 
         function findElementByFocusKey(key) {
             if (!key) return null;
-            var items = scroll.render().find('.selector');
+            var items = rootEl.find('.selector');
             for (var i = 0; i < items.length; i++) {
                 if (items[i].getAttribute('data-focus-key') === key) {
                     return items[i];
@@ -1002,29 +1046,52 @@
             return null;
         }
 
+        function focusSidebarFallback() {
+            var sideNode = sidebarEl[0];
+            var target = (lastSidebarFocused && sideNode && sideNode.contains(lastSidebarFocused))
+                ? lastSidebarFocused
+                : sidebarEl.find('.selector').first()[0];
+            if (target) {
+                Lampa.Controller.collectionFocus(target, rootEl);
+            } else {
+                Lampa.Controller.toggle('menu');
+            }
+        }
+
         function updateControllerCollection(focusTarget) {
-            if (typeof scroll.height === 'function') scroll.height();
-            var rootEl = scroll.render()[0];
-            Lampa.Controller.collectionSet(scroll.render());
+            syncSplitHeight();
+            var domRoot = rootEl[0];
+            Lampa.Controller.collectionSet(rootEl);
             var target = focusTarget
                 || findElementByFocusKey(lastFocusKey)
-                || (lastFocused && rootEl && rootEl.contains(lastFocused) ? lastFocused : null)
-                || scroll.render().find('.selector').first()[0]
+                || (lastFocused && domRoot && domRoot.contains(lastFocused) ? lastFocused : null)
+                || mainColEl.find('.selector').first()[0]
+                || sidebarEl.find('.selector').first()[0]
                 || false;
             if (target) {
                 lastFocused = target;
+                if (sidebarEl[0] && sidebarEl[0].contains(target)) {
+                    lastSidebarFocused = target;
+                } else {
+                    lastRightFocused = target;
+                }
                 if (target.getAttribute && target.getAttribute('data-focus-key')) {
                     lastFocusKey = target.getAttribute('data-focus-key');
                 }
             }
-            Lampa.Controller.collectionFocus(target, scroll.render());
+            Lampa.Controller.collectionFocus(target, rootEl);
         }
 
-        function bindSelectorEvents(el, onActivate, focusKey) {
+        function bindSelectorEvents(el, onActivate, focusKey, isSidebar) {
             if (focusKey) el.attr('data-focus-key', focusKey);
             el.on('hover:focus', function () {
                 lastFocused = el[0];
                 if (focusKey) lastFocusKey = focusKey;
+                if (isSidebar) {
+                    lastSidebarFocused = el[0];
+                    return;
+                }
+                lastRightFocused = el[0];
                 var rowY = el[0] ? el[0].offsetTop : -9999;
                 if (lastScrollRowY < -9000 || Math.abs(rowY - lastScrollRowY) > 8) {
                     lastScrollRowY = rowY;
@@ -1037,31 +1104,23 @@
         }
 
         function renderHero() {
-            heroEl.empty();
-
-            if (backdropUrl) {
-                backdropEl.find('.ua-local-backdrop-img').css('background-image', 'url("' + backdropUrl + '")');
-            }
+            sidebarEl.empty();
 
             if (posterUrl) {
-                var posterImg = $('<img class="ua-local-poster" alt="">').attr('src', posterUrl);
-                heroEl.append(posterImg);
+                sidebarEl.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
+            } else {
+                sidebarEl.append('<div class="ua-local-poster-empty"></div>');
             }
 
-            var infoEl = $('<div class="ua-local-hero-info"></div>');
-            var titleEl = $('<div class="ua-local-title"></div>').text(movieTitle);
-            infoEl.append(titleEl);
+            sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
 
             var metaEl = $('<div class="ua-local-meta"></div>');
             var metaParts = [];
-            if (originalTitle && originalTitle !== movieTitle) metaParts.push(originalTitle);
             if (movieYear) metaParts.push(movieYear);
 
             var activeVoice = (currentData && currentData.voices && currentData.voices[selectedVoiceIdx]) || null;
             var metaInfo = activeVoice ? parseVoiceMeta(activeVoice) : null;
-            if (metaInfo) {
-                metaParts.push(metaInfo.source);
-            }
+            if (runtimeMinutes) metaParts.push(runtimeMinutes + ' хв');
 
             metaParts.forEach(function (part, idx) {
                 if (idx > 0) metaEl.append('<span class="ua-local-meta-dot">·</span>');
@@ -1086,13 +1145,8 @@
                 }
             }
 
-            infoEl.append(metaEl);
-
-            if (movie.overview) {
-                infoEl.append($('<div class="ua-local-overview"></div>').text(movie.overview));
-            }
-
-            heroEl.append(infoEl);
+            sidebarEl.append(metaEl);
+            sidebarEl.append(controlsEl);
         }
 
         function pluralizeVoices(count) {
@@ -1894,29 +1948,62 @@
 
         function renderControls(activeVoice) {
             controlsEl.empty();
-            var leftWrap = $('<div class="ua-local-controls-left"></div>');
-            if (activeVoice) {
-                var meta = parseVoiceMeta(activeVoice);
-                var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
-                    'Джерело: ' + meta.source + ' ▾'
-                );
-                bindSelectorEvents(sourceBtn, openSourceDrawer, 'source');
-                leftWrap.append(sourceBtn);
+            var isTvMode = Boolean(currentData && currentData.type === 'tv');
+            var target = activeVoice ? findResumeTarget(activeVoice) : null;
 
-                var voiceBtn = $('<div class="ua-local-pill-btn ua-local-voice-btn selector"></div>');
+            if (activeVoice) {
+                var continueLabel = '';
+                if (target && target.type === 'tv') {
+                    if (target.mode === 'continue') {
+                        continueLabel = '▶ Продовжити · С' + target.sNum + 'Е' + target.eNum;
+                    } else {
+                        continueLabel = '▶ Почати · С' + target.sNum + 'Е' + target.eNum;
+                    }
+                } else if (target && target.type === 'movie') {
+                    continueLabel = '▶ Продовжити' +
+                        (target.details.timeRange ? ' (' + target.details.timeRange + ')' : '');
+                } else {
+                    continueLabel = '▶ Дивитись';
+                }
+                var continueBtn = $('<div class="ua-local-side-btn ua-local-continue-btn selector"></div>').text(
+                    continueLabel
+                );
+                bindSelectorEvents(continueBtn, function () {
+                    if (target && target.type === 'tv') {
+                        selectedSeasonIdx = target.seasonIdx;
+                        var playlist = buildSeasonPlaylist(activeVoice, target.season);
+                        playTvEpisode(activeVoice, target.season, target.ep, target.epIdx, playlist);
+                    } else {
+                        playMovieVoice(activeVoice);
+                    }
+                }, 'continue', true);
+                controlsEl.append(continueBtn);
+            }
+
+            if (isTvMode && activeVoice) {
+                var meta = parseVoiceMeta(activeVoice);
+                var sourceBtn = $('<div class="ua-local-side-btn selector"></div>');
+                sourceBtn.append(
+                    $('<span class="ua-local-pill-label"></span>').text('Джерело: ' + meta.source)
+                );
+                sourceBtn.append('<span>▾</span>');
+                bindSelectorEvents(sourceBtn, openSourceDrawer, 'source', true);
+                controlsEl.append(sourceBtn);
+
+                var voiceBtn = $('<div class="ua-local-side-btn ua-local-voice-btn selector"></div>');
                 voiceBtn.append(
                     $('<span class="ua-local-pill-label"></span>').text(
                         'Озвучка: ' + formatVoiceButtonLabel(meta)
                     )
                 );
                 voiceBtn.append('<span>▾</span>');
-                bindSelectorEvents(voiceBtn, openVoiceDrawer, 'voice');
-                leftWrap.append(voiceBtn);
+                bindSelectorEvents(voiceBtn, openVoiceDrawer, 'voice', true);
+                controlsEl.append(voiceBtn);
             }
 
             var torrentsCount = (torrentsData && Array.isArray(torrentsData.items)) ? torrentsData.items.length : null;
             var torrentsLabel = 'Торренти' + (torrentsCount !== null && torrentsCount > 0 ? ' (' + torrentsCount + ')' : '');
-            var torrentsBtn = $('<div class="ua-local-pill-btn ua-local-torrents-btn selector"></div>').text(torrentsLabel);
+            var torrentsBtn = $('<div class="ua-local-side-btn ua-local-torrents-btn selector"></div>').text(torrentsLabel);
             bindSelectorEvents(torrentsBtn, function () {
                 lastFocusKey = 'torrents';
                 Lampa.Activity.push({
@@ -1927,50 +2014,19 @@
                     torrentsData: torrentsData,
                     page: 1
                 });
-            }, 'torrents');
-            leftWrap.append(torrentsBtn);
-
-            var target = activeVoice ? findResumeTarget(activeVoice) : null;
-            if (target) {
-                var continueLabel = '';
-                if (target.type === 'tv') {
-                    if (target.mode === 'continue') {
-                        continueLabel = '▶ Продовжити · С' + target.sNum + 'Е' + target.eNum +
-                            (target.details.timeRange ? ' (' + target.details.timeRange + ')' : '');
-                    } else {
-                        continueLabel = '▶ Почати · С' + target.sNum + 'Е' + target.eNum;
-                    }
-                } else {
-                    continueLabel = '▶ Продовжити' +
-                        (target.details.timeRange ? ' (' + target.details.timeRange + ')' : '');
-                }
-                var continueBtn = $('<div class="ua-local-pill-btn ua-local-continue-btn selector"></div>').text(
-                    continueLabel
-                );
-                bindSelectorEvents(continueBtn, function () {
-                    if (target.type === 'tv') {
-                        selectedSeasonIdx = target.seasonIdx;
-                        var playlist = buildSeasonPlaylist(activeVoice, target.season);
-                        playTvEpisode(activeVoice, target.season, target.ep, target.epIdx, playlist);
-                    } else {
-                        playMovieVoice(activeVoice);
-                    }
-                }, 'continue');
-                leftWrap.append(continueBtn);
-            }
-
-            controlsEl.append(leftWrap);
+            }, 'torrents', true);
+            controlsEl.append(torrentsBtn);
 
             var prof = getActiveProfileInfo();
             var letter = String(prof.name || 'П').trim().charAt(0).toUpperCase() || 'П';
-            var profBtn = $('<div class="ua-local-pill-btn ua-local-profile-btn selector"></div>');
+            var profBtn = $('<div class="ua-local-side-btn ua-local-profile-btn selector"></div>');
             profBtn.append(
                 $('<span class="ua-local-avatar"></span>')
                     .css('background-color', prof.color || '#0ea5e9')
                     .text(letter)
             );
-            profBtn.append($('<span class="ua-local-profile-label"></span>').text('Профіль: ' + prof.name));
-            bindSelectorEvents(profBtn, openProfileDrawer, 'profile');
+            profBtn.append($('<span class="ua-local-profile-label ua-local-pill-label"></span>').text('Профіль: ' + prof.name));
+            bindSelectorEvents(profBtn, openProfileDrawer, 'profile', true);
             controlsEl.append(profBtn);
         }
 
@@ -1991,111 +2047,182 @@
         }
 
         function renderMovieView(activeVoice) {
-            var meta = parseVoiceMeta(activeVoice);
-            var itemKey = buildItemKey('movie', 'movie', movieTitle, 0);
-            var watchKey = getEpisodeWatchKey(movie, 'movie', activeVoice.name);
-            var tlHash = buildTimelineHash(movie, itemKey);
-            var details = getItemProgressDetails(watchKey, tlHash, itemKey);
-            var progress = details.percent;
-            var watched = details.watched;
+            var groups = getSourceGroups();
+            var allVoices = (currentData && currentData.voices) ? currentData.voices : [];
 
-            var wrap = $('<div class="ua-local-movie-wrap"></div>');
-            var card = $('<div class="ua-local-movie-card selector"></div>');
-            if (watched) card.addClass('is-watched');
-            var thumb = $('<div class="ua-local-thumb"></div>');
-            if (thumbFallbackUrl) {
-                thumb.css('background-image', 'url("' + thumbFallbackUrl + '")');
-            }
-            thumb.append('<div class="ua-local-play-circle">▶</div>');
-
-            if (watched) {
-                thumb.append('<div class="ua-local-ep-watched">✓ Переглянуто</div>');
-            } else if (details.timeRange) {
-                thumb.append($('<div class="ua-local-ep-time"></div>').text(details.timeRange));
-            } else if (progress > 0) {
-                thumb.append($('<div class="ua-local-ep-inprogress"></div>').text(progress + '%'));
+            if (selectedMovieSource !== 'all') {
+                var validGroup = groups.some(function (g) { return g.source === selectedMovieSource; });
+                if (!validGroup) selectedMovieSource = 'all';
             }
 
-            if (progress > 0) {
-                var movieFillCls = watched ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
-                thumb.append(
-                    '<div class="ua-local-progress"><div class="' + movieFillCls + '" style="width:' +
-                        progress +
-                        '%"></div></div>'
-                );
-            }
+            if (groups.length > 1) {
+                var filtersRow = $('<div class="ua-local-seasons"></div>');
+                var allBtn = $('<div class="ua-local-season-btn selector"></div>');
+                allBtn.append($('<span></span>').text('Усі'));
+                allBtn.append($('<span class="ua-local-season-count"></span>').text(allVoices.length));
+                if (selectedMovieSource === 'all') allBtn.addClass('is-active');
+                bindSelectorEvents(allBtn, function () {
+                    selectedMovieSource = 'all';
+                    lastFocusKey = 'mfilter:all';
+                    lastFocused = null;
+                    renderContent();
+                }, 'mfilter:all', false);
+                filtersRow.append(allBtn);
 
-            var cardBody = $('<div class="ua-local-card-body"></div>');
-            cardBody.append($('<div class="ua-local-card-title"></div>').text(movieTitle));
-            cardBody.append(
-                $('<div class="ua-local-card-sub"></div>').text(
-                    [
-                        meta.source,
-                        meta.quality,
-                        meta.releaseType,
-                        hasSubtitles(activeVoice) ? 'SUB' : ''
-                    ].filter(Boolean).join(' · ')
-                )
-            );
-            card.append(thumb, cardBody);
-
-            card.on('hover:long', function () {
-                lastFocusKey = 'movie';
-                var nextPct = watched ? 0 : 100;
-                var actionLabel = watched ? 'Зняти позначку перегляду' : 'Позначити переглянутим ✓';
-                Lampa.Select.show({
-                    title: movieTitle,
-                    items: [{ title: actionLabel, value: nextPct }],
-                    onSelect: function (chosen) {
-                        var pct = chosen.value;
-                        markWatched(watchKey, pct);
-                        if (Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
-                            try {
-                                Lampa.Timeline.update({ hash: tlHash, time: 0, duration: 0, percent: pct });
-                            } catch (err) {}
-                        }
-                        if (!remoteHistory) remoteHistory = { progress: {} };
-                        if (!remoteHistory.progress) remoteHistory.progress = {};
-                        remoteHistory.progress[itemKey] = {
-                            time: 0,
-                            duration: 0,
-                            percent: pct,
-                            updated_at: Date.now() / 1000
-                        };
-                        sendProgressToServer(getActiveProfileId(), {
-                            media_id: mediaId,
-                            media_type: 'movie',
-                            item_key: itemKey,
-                            time: 0,
-                            duration: 0,
-                            percent: pct,
-                            title: movieTitle,
-                            original_title: originalTitle,
-                            year: movieYear,
-                            poster_path: movie.poster_path || '',
-                            backdrop_path: movie.backdrop_path || '',
-                            last_voice: activeVoice.name,
-                            last_season: '',
-                            last_episode: '',
-                            movie_card: compactCard
-                        });
-                        lastFocusKey = 'movie';
+                groups.forEach(function (g) {
+                    var gBtn = $('<div class="ua-local-season-btn selector"></div>');
+                    gBtn.append($('<span></span>').text(g.source));
+                    gBtn.append($('<span class="ua-local-season-count"></span>').text(g.entries.length));
+                    if (selectedMovieSource === g.source) gBtn.addClass('is-active');
+                    bindSelectorEvents(gBtn, function () {
+                        selectedMovieSource = g.source;
+                        lastFocusKey = 'mfilter:' + g.source;
                         lastFocused = null;
                         renderContent();
-                        Lampa.Controller.toggle('content');
-                    },
-                    onBack: function () {
-                        Lampa.Controller.toggle('content');
-                    }
+                    }, 'mfilter:' + g.source, false);
+                    filtersRow.append(gBtn);
                 });
+                pillsEl.append(filtersRow);
+            }
+
+            if (movie.overview) {
+                bodyEl.append($('<div class="ua-local-overview"></div>').text(movie.overview));
+            }
+
+            var filteredEntries = [];
+            allVoices.forEach(function (v, idx) {
+                var meta = parseVoiceMeta(v);
+                if (selectedMovieSource === 'all' || meta.source === selectedMovieSource) {
+                    filteredEntries.push({ voice: v, index: idx, meta: meta });
+                }
             });
 
-            bindSelectorEvents(card, function () {
-                playMovieVoice(activeVoice);
-            }, 'movie');
+            bodyEl.append(
+                $('<div class="ua-local-section-title"></div>').text('Озвучки (' + filteredEntries.length + ')')
+            );
 
-            wrap.append(card);
-            bodyEl.append(wrap);
+            var list = $('<div class="ua-local-voice-list"></div>');
+            var firstRowNode = null;
+            filteredEntries.forEach(function (entry) {
+                var v = entry.voice;
+                var meta = entry.meta;
+                var itemKey = buildItemKey('movie', 'movie', movieTitle, 0);
+                var watchKey = getEpisodeWatchKey(movie, 'movie', v.name);
+                var tlHash = buildTimelineHash(movie, itemKey);
+                var details = getItemProgressDetails(watchKey, tlHash, itemKey);
+                var progress = details.percent;
+                var watched = details.watched;
+
+                var row = $('<div class="ua-local-voice-row selector"></div>');
+                if (watched) row.addClass('is-watched');
+                if (!firstRowNode) firstRowNode = row[0];
+
+                var iconBox = $('<div class="ua-local-voice-icon">▶</div>');
+                if (progress > 0) {
+                    var movieFillCls = watched ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
+                    iconBox.append(
+                        '<div class="ua-local-progress"><div class="' + movieFillCls + '" style="width:' +
+                            progress +
+                            '%"></div></div>'
+                    );
+                }
+
+                var info = $('<div class="ua-local-row-info"></div>');
+                info.append($('<div class="ua-local-row-title"></div>').text(formatVoiceButtonLabel(meta)));
+
+                var sub = $('<div class="ua-local-row-sub"></div>');
+                var subParts = [meta.source];
+                if (meta.releaseType) subParts.push(meta.releaseType);
+                sub.append($('<span></span>').text(subParts.join(' · ')));
+                if (meta.quality) {
+                    sub.append($('<span class="ua-local-t-badge"></span>').text(meta.quality));
+                }
+                sub.append($('<span class="ua-local-t-badge is-uk"></span>').text('UKR'));
+                if (hasSubtitles(v)) {
+                    sub.append($('<span class="ua-local-t-badge is-hdr"></span>').text('SUB'));
+                }
+                if (watched) {
+                    sub.append($('<span class="ua-local-ep-time"></span>').text('✓ Переглянуто'));
+                } else if (details.timeRange) {
+                    var rem = formatRemainingLabel(details.time, details.duration);
+                    sub.append(
+                        $('<span class="ua-local-ep-time"></span>').text(
+                            rem ? (rem + ' · ' + details.timeRange) : details.timeRange
+                        )
+                    );
+                }
+                info.append(sub);
+
+                var right = $('<div class="ua-local-row-right"></div>');
+                if (watched) {
+                    right.append('<span class="ua-local-row-check">✓</span>');
+                } else {
+                    right.append('<span class="ua-local-row-play">▶</span>');
+                }
+
+                row.append(iconBox, info, right);
+
+                var rowFocusKey = 'mvoice:' + entry.index;
+                row.on('hover:long', function () {
+                    lastFocusKey = rowFocusKey;
+                    var nextPct = watched ? 0 : 100;
+                    var actionLabel = watched ? 'Зняти позначку перегляду' : 'Позначити переглянутим ✓';
+                    Lampa.Select.show({
+                        title: movieTitle,
+                        items: [{ title: actionLabel, value: nextPct }],
+                        onSelect: function (chosen) {
+                            var pct = chosen.value;
+                            markWatched(watchKey, pct);
+                            if (Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
+                                try {
+                                    Lampa.Timeline.update({ hash: tlHash, time: 0, duration: 0, percent: pct });
+                                } catch (err) {}
+                            }
+                            if (!remoteHistory) remoteHistory = { progress: {} };
+                            if (!remoteHistory.progress) remoteHistory.progress = {};
+                            remoteHistory.progress[itemKey] = {
+                                time: 0,
+                                duration: 0,
+                                percent: pct,
+                                updated_at: Date.now() / 1000
+                            };
+                            sendProgressToServer(getActiveProfileId(), {
+                                media_id: mediaId,
+                                media_type: 'movie',
+                                item_key: itemKey,
+                                time: 0,
+                                duration: 0,
+                                percent: pct,
+                                title: movieTitle,
+                                original_title: originalTitle,
+                                year: movieYear,
+                                poster_path: movie.poster_path || '',
+                                backdrop_path: movie.backdrop_path || '',
+                                last_voice: v.name,
+                                last_season: '',
+                                last_episode: '',
+                                movie_card: compactCard
+                            });
+                            lastFocusKey = rowFocusKey;
+                            lastFocused = null;
+                            renderContent();
+                            Lampa.Controller.toggle('content');
+                        },
+                        onBack: function () {
+                            Lampa.Controller.toggle('content');
+                        }
+                    });
+                });
+
+                bindSelectorEvents(row, function () {
+                    selectedVoiceIdx = entry.index;
+                    playMovieVoice(v);
+                }, rowFocusKey, false);
+
+                list.append(row);
+            });
+            bodyEl.append(list);
+            return firstRowNode;
         }
 
         function renderTvView(activeVoice) {
@@ -2126,26 +2253,29 @@
                         lastFocused = null;
                         saveLastState(movie, activeVoice.name, season.name);
                         renderContent();
-                    }, 'season:' + sIdx);
+                    }, 'season:' + sIdx, false);
 
                     seasonsRow.append(sBtn);
                 });
-                bodyEl.append(seasonsRow);
+                pillsEl.append(seasonsRow);
             }
 
             var episodes = (activeSeason && activeSeason.episodes) ? activeSeason.episodes : [];
             if (!episodes.length) {
                 bodyEl.append('<div class="ua-local-status">У цьому сезоні серій не знайдено.</div>');
-                return;
+                return null;
             }
+
+            var playlist = buildSeasonPlaylist(activeVoice, activeSeason);
+            var resumeTarget = findResumeTarget(activeVoice);
+            var resumeFocusNode = null;
+            var firstEpNode = null;
 
             bodyEl.append(
                 $('<div class="ua-local-section-title"></div>').text('Серії (' + episodes.length + ')')
             );
 
-            var playlist = buildSeasonPlaylist(activeVoice, activeSeason);
-
-            var grid = $('<div class="ua-local-grid"></div>');
+            var list = $('<div class="ua-local-ep-list"></div>');
             episodes.forEach(function (ep, epIdx) {
                 var epItemKey = buildItemKey('tv', activeSeason.name, ep.name, epIdx);
                 var watchKey = getEpisodeWatchKey(movie, activeSeason.name, ep.name);
@@ -2156,22 +2286,26 @@
                 var watched = details.watched;
                 var epNum = extractEpisodeNumber(ep.name, epIdx);
 
-                var card = $('<div class="ua-local-ep-card selector"></div>');
-                if (watched) card.addClass('is-watched');
-                var thumb = $('<div class="ua-local-thumb"></div>');
-                var epThumbUrl = ep.image || thumbFallbackUrl;
-                if (epThumbUrl) {
-                    thumb.css('background-image', 'url("' + epThumbUrl + '")');
+                var row = $('<div class="ua-local-ep-row selector"></div>');
+                if (watched) row.addClass('is-watched');
+                if (!firstEpNode) firstEpNode = row[0];
+                if (
+                    resumeTarget &&
+                    resumeTarget.type === 'tv' &&
+                    resumeTarget.seasonIdx === selectedSeasonIdx &&
+                    resumeTarget.epIdx === epIdx
+                ) {
+                    resumeFocusNode = row[0];
                 }
 
-                thumb.append($('<div class="ua-local-ep-num"></div>').text(epNum));
-                if (watched) {
-                    thumb.append('<div class="ua-local-ep-watched">✓ Переглянуто</div>');
-                } else if (details.timeRange) {
-                    thumb.append($('<div class="ua-local-ep-time"></div>').text(details.timeRange));
-                } else if (progress > 0) {
-                    thumb.append($('<div class="ua-local-ep-inprogress"></div>').text(progress + '%'));
+                var thumb = $('<div class="ua-local-row-thumb"></div>');
+                if (ep.image) {
+                    thumb.css('background-image', 'url("' + ep.image + '")');
+                    thumb.append($('<div class="ua-local-ep-num"></div>').text(epNum));
+                } else {
+                    thumb.append($('<div class="ua-local-row-num-fallback"></div>').text(epNum));
                 }
+
                 if (progress > 0) {
                     var fillCls = watched ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
                     thumb.append(
@@ -2182,16 +2316,37 @@
                 }
 
                 var epRuntime = ep.runtime || runtimeMinutes;
-                var subParts = [cleanSeasonLabel(activeSeason.name), meta.voiceName];
-                if (epRuntime) subParts.push(epRuntime + ' хв');
+                var info = $('<div class="ua-local-row-info"></div>');
+                info.append($('<div class="ua-local-row-title"></div>').text(ep.name));
 
-                var cardBody = $('<div class="ua-local-card-body"></div>');
-                cardBody.append($('<div class="ua-local-card-title"></div>').text(ep.name));
-                cardBody.append($('<div class="ua-local-card-sub"></div>').text(subParts.join(' · ')));
-                card.append(thumb, cardBody);
+                var sub = $('<div class="ua-local-row-sub"></div>');
+                if (watched) {
+                    sub.append($('<span class="ua-local-ep-time"></span>').text('Переглянуто'));
+                } else if (progress > 0) {
+                    var remLabel = formatRemainingLabel(details.time, details.duration);
+                    var progText = remLabel
+                        ? (remLabel + (details.timeRange ? ' · ' + details.timeRange : ''))
+                        : (details.timeRange || (progress + '%'));
+                    sub.append($('<span class="ua-local-ep-time"></span>').text(progText));
+                } else {
+                    var subParts = [];
+                    if (epRuntime) subParts.push(epRuntime + ' хв');
+                    if (meta.voiceName) subParts.push(meta.voiceName);
+                    sub.append($('<span></span>').text(subParts.join(' · ')));
+                }
+                info.append(sub);
+
+                var right = $('<div class="ua-local-row-right"></div>');
+                if (watched) {
+                    right.append('<span class="ua-local-row-check">✓</span>');
+                } else {
+                    right.append('<span class="ua-local-row-play">▶</span>');
+                }
+
+                row.append(thumb, info, right);
 
                 var epFocusKey = 'ep:' + epItemKey;
-                card.on('hover:long', function () {
+                row.on('hover:long', function () {
                     lastFocusKey = epFocusKey;
                     var nextPct = watched ? 0 : 100;
                     var actionLabel = watched ? 'Зняти позначку перегляду' : 'Позначити переглянутою ✓';
@@ -2242,14 +2397,15 @@
                     });
                 });
 
-                bindSelectorEvents(card, function () {
+                bindSelectorEvents(row, function () {
                     playTvEpisode(activeVoice, activeSeason, ep, epIdx, playlist);
-                }, epFocusKey);
+                }, epFocusKey, false);
 
-                grid.append(card);
+                list.append(row);
             });
 
-            bodyEl.append(grid);
+            bodyEl.append(list);
+            return resumeFocusNode || firstEpNode;
         }
 
         function loadTorrentsData() {
@@ -2282,6 +2438,7 @@
             lastScrollRowY = -9999;
             renderHero();
             controlsEl.empty();
+            pillsEl.empty();
             bodyEl.empty();
 
             var hasVoices = Boolean(currentData && currentData.voices && currentData.voices.length);
@@ -2292,7 +2449,7 @@
             if (!hasVoices) {
                 var emptyEl = $('<div class="ua-local-status">На жаль, українські онлайн-джерела не знайдено.</div>');
                 var retryBtn = $('<div class="ua-local-pill-btn selector">Спробувати ще раз</div>');
-                bindSelectorEvents(retryBtn, loadData, 'retry');
+                bindSelectorEvents(retryBtn, loadData, 'retry', false);
                 bodyEl.append(emptyEl, retryBtn);
                 updateControllerCollection(
                     (torrentsData && torrentsData.items && torrentsData.items.length)
@@ -2302,18 +2459,20 @@
                 return;
             }
 
+            var preferredFocus = null;
             if (currentData.type === 'tv') {
-                renderTvView(activeVoice);
+                preferredFocus = renderTvView(activeVoice);
             } else {
-                renderMovieView(activeVoice);
+                preferredFocus = renderMovieView(activeVoice);
             }
 
-            updateControllerCollection();
+            updateControllerCollection(!lastFocusKey ? preferredFocus : null);
         }
 
         function loadData() {
             renderHero();
             controlsEl.empty();
+            pillsEl.empty();
             bodyEl.html('<div class="ua-local-status">Пошук українських джерел...</div>');
 
             var queryUrl = buildSearchUrl(movie);
@@ -2342,14 +2501,16 @@
                     applySavedVoiceAndSeason(response);
                     lastFocusKey = '';
                     lastFocused = null;
+                    lastRightFocused = null;
                     renderContent();
                 },
                 function () {
                     controlsEl.empty();
+                    pillsEl.empty();
                     bodyEl.empty();
                     var errEl = $('<div class="ua-local-status">Помилка з\'єднання з сервером пошуку.</div>');
                     var retryBtn = $('<div class="ua-local-pill-btn selector">Повторити</div>');
-                    bindSelectorEvents(retryBtn, loadData, 'retry');
+                    bindSelectorEvents(retryBtn, loadData, 'retry', false);
                     bodyEl.append(errEl, retryBtn);
                     updateControllerCollection(retryBtn[0]);
                 }
@@ -2364,12 +2525,17 @@
             injectStyles();
             activeComponentRefresh = refreshCurrentView;
 
-            innerEl.append(heroEl, controlsEl, bodyEl);
-            pageEl.append(backdropEl, innerEl);
-            scroll.append(pageEl);
+            rightInnerEl.append(pillsEl, bodyEl);
+            scroll.append(rightInnerEl);
+            mainColEl.append(scroll.render());
+            rootEl.append(sidebarEl, mainColEl);
+
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                window.addEventListener('resize', onResize);
+            }
 
             loadData();
-            return scroll.render();
+            return rootEl;
         };
 
         this.start = function () {
@@ -2389,11 +2555,28 @@
                     updateControllerCollection();
                 },
                 left: function () {
-                    if (Navigator.canmove('left')) Navigator.move('left');
-                    else Lampa.Controller.toggle('menu');
+                    var activeNode = lastFocused;
+                    if (activeNode && sidebarEl[0] && sidebarEl[0].contains(activeNode)) {
+                        Lampa.Controller.toggle('menu');
+                    } else if (activeNode && pillsEl[0] && pillsEl[0].contains(activeNode)) {
+                        if (Navigator.canmove('left')) Navigator.move('left');
+                        else focusSidebarFallback();
+                    } else {
+                        focusSidebarFallback();
+                    }
                 },
                 right: function () {
-                    if (Navigator.canmove('right')) Navigator.move('right');
+                    var activeNode = lastFocused;
+                    if (activeNode && sidebarEl[0] && sidebarEl[0].contains(activeNode)) {
+                        var rightTarget = (lastRightFocused && mainColEl[0] && mainColEl[0].contains(lastRightFocused))
+                            ? lastRightFocused
+                            : mainColEl.find('.selector').first()[0];
+                        if (rightTarget) {
+                            Lampa.Controller.collectionFocus(rightTarget, rootEl);
+                        }
+                    } else if (Navigator.canmove('right')) {
+                        Navigator.move('right');
+                    }
                 },
                 up: function () {
                     if (Navigator.canmove('up')) Navigator.move('up');
@@ -2414,30 +2597,35 @@
         this.stop = function () {};
 
         this.render = function () {
-            return scroll.render();
+            return rootEl;
         };
 
         this.destroy = function () {
             if (activeComponentRefresh === refreshCurrentView) {
                 activeComponentRefresh = null;
             }
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                window.removeEventListener('resize', onResize);
+            }
             network.clear();
             scroll.destroy();
-            pageEl.remove();
+            rootEl.remove();
         };
     }
 
     function UaLocalTorrentsComponent(object) {
         var network = new Lampa.Reguest();
         var scroll = new Lampa.Scroll({ mask: false, over: true });
-        var pageEl = $('<div class="ua-local-page"></div>');
-        var backdropEl = $('<div class="ua-local-backdrop"><div class="ua-local-backdrop-img"></div></div>');
-        var innerEl = $('<div class="ua-local-inner"></div>');
-        var heroEl = $('<div class="ua-local-hero"></div>');
-        var filtersEl = $('<div class="ua-local-torrent-filters"></div>');
+        var rootEl = $('<div class="ua-local-split"></div>');
+        var sidebarEl = $('<div class="ua-local-sidebar"></div>');
+        var mainColEl = $('<div class="ua-local-main"></div>');
+        var rightInnerEl = $('<div class="ua-local-right-inner"></div>');
+        var pillsEl = $('<div></div>');
         var bodyEl = $('<div></div>');
 
         var lastFocused = null;
+        var lastSidebarFocused = null;
+        var lastRightFocused = null;
         var lastFocusKey = '';
         var lastScrollRowY = -9999;
         var torrentsData = (object && object.torrentsData && Array.isArray(object.torrentsData.items))
@@ -2454,11 +2642,26 @@
         var mediaId = getShowKey(movie);
         var compactCard = buildCompactMovieCard(movie);
         var posterUrl = resolveImageUrl(movie.poster_path, 'w342') || movie.img || '';
-        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w780') || posterUrl;
+
+        function syncSplitHeight() {
+            try {
+                var node = rootEl[0];
+                if (!node) return;
+                var rect = node.getBoundingClientRect();
+                var top = rect && rect.top > 0 ? rect.top : 0;
+                var avail = Math.max(300, (window.innerHeight || 720) - top);
+                rootEl.css('height', avail + 'px');
+            } catch (err) {}
+            if (typeof scroll.height === 'function') scroll.height();
+        }
+
+        function onResize() {
+            syncSplitHeight();
+        }
 
         function findElementByFocusKey(key) {
             if (!key) return null;
-            var items = scroll.render().find('.selector');
+            var items = rootEl.find('.selector');
             for (var i = 0; i < items.length; i++) {
                 if (items[i].getAttribute('data-focus-key') === key) {
                     return items[i];
@@ -2467,29 +2670,52 @@
             return null;
         }
 
+        function focusSidebarFallback() {
+            var sideNode = sidebarEl[0];
+            var target = (lastSidebarFocused && sideNode && sideNode.contains(lastSidebarFocused))
+                ? lastSidebarFocused
+                : sidebarEl.find('.selector').first()[0];
+            if (target) {
+                Lampa.Controller.collectionFocus(target, rootEl);
+            } else {
+                Lampa.Controller.toggle('menu');
+            }
+        }
+
         function updateControllerCollection(focusTarget) {
-            if (typeof scroll.height === 'function') scroll.height();
-            var rootEl = scroll.render()[0];
-            Lampa.Controller.collectionSet(scroll.render());
+            syncSplitHeight();
+            var domRoot = rootEl[0];
+            Lampa.Controller.collectionSet(rootEl);
             var target = focusTarget
                 || findElementByFocusKey(lastFocusKey)
-                || (lastFocused && rootEl && rootEl.contains(lastFocused) ? lastFocused : null)
-                || scroll.render().find('.selector').first()[0]
+                || (lastFocused && domRoot && domRoot.contains(lastFocused) ? lastFocused : null)
+                || mainColEl.find('.selector').first()[0]
+                || sidebarEl.find('.selector').first()[0]
                 || false;
             if (target) {
                 lastFocused = target;
+                if (sidebarEl[0] && sidebarEl[0].contains(target)) {
+                    lastSidebarFocused = target;
+                } else {
+                    lastRightFocused = target;
+                }
                 if (target.getAttribute && target.getAttribute('data-focus-key')) {
                     lastFocusKey = target.getAttribute('data-focus-key');
                 }
             }
-            Lampa.Controller.collectionFocus(target, scroll.render());
+            Lampa.Controller.collectionFocus(target, rootEl);
         }
 
-        function bindSelectorEvents(el, onActivate, focusKey) {
+        function bindSelectorEvents(el, onActivate, focusKey, isSidebar) {
             if (focusKey) el.attr('data-focus-key', focusKey);
             el.on('hover:focus', function () {
                 lastFocused = el[0];
                 if (focusKey) lastFocusKey = focusKey;
+                if (isSidebar) {
+                    lastSidebarFocused = el[0];
+                    return;
+                }
+                lastRightFocused = el[0];
                 var rowY = el[0] ? el[0].offsetTop : -9999;
                 if (lastScrollRowY < -9000 || Math.abs(rowY - lastScrollRowY) > 8) {
                     lastScrollRowY = rowY;
@@ -2502,19 +2728,16 @@
         }
 
         function renderHero() {
-            heroEl.empty();
-            if (backdropUrl) {
-                backdropEl.find('.ua-local-backdrop-img').css('background-image', 'url("' + backdropUrl + '")');
-            }
+            sidebarEl.empty();
             if (posterUrl) {
-                heroEl.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
+                sidebarEl.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
+            } else {
+                sidebarEl.append('<div class="ua-local-poster-empty"></div>');
             }
-            var infoEl = $('<div class="ua-local-hero-info"></div>');
-            infoEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
+            sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
 
             var metaEl = $('<div class="ua-local-meta"></div>');
             var metaParts = [];
-            if (originalTitle && originalTitle !== movieTitle) metaParts.push(originalTitle);
             if (movieYear) metaParts.push(movieYear);
             metaParts.push('Торренти');
             metaParts.forEach(function (part, idx) {
@@ -2528,12 +2751,23 @@
                 );
             }
             metaEl.append($('<span class="ua-local-t-badge is-uk"></span>').text('UKR'));
-            infoEl.append(metaEl);
+            sidebarEl.append(metaEl);
 
-            if (movie.overview) {
-                infoEl.append($('<div class="ua-local-overview"></div>').text(movie.overview));
-            }
-            heroEl.append(infoEl);
+            var actions = $('<div class="ua-local-side-actions"></div>');
+            var refreshBtn = $('<div class="ua-local-side-btn selector">Оновити</div>');
+            bindSelectorEvents(refreshBtn, function () {
+                lastFocusKey = 'tfilter:refresh';
+                loadTorrents(true);
+            }, 'tfilter:refresh', true);
+            actions.append(refreshBtn);
+
+            var backBtn = $('<div class="ua-local-side-btn selector">← Назад</div>');
+            bindSelectorEvents(backBtn, function () {
+                Lampa.Activity.backward();
+            }, 'tfilter:back', true);
+            actions.append(backBtn);
+
+            sidebarEl.append(actions);
         }
 
         function matchesFilter(item, filterKey) {
@@ -2550,7 +2784,7 @@
         function renderContent() {
             lastScrollRowY = -9999;
             renderHero();
-            filtersEl.empty();
+            pillsEl.empty();
             bodyEl.empty();
 
             var allItems = (torrentsData && Array.isArray(torrentsData.items)) ? torrentsData.items : [];
@@ -2565,7 +2799,7 @@
                 var retryBtn = $('<div class="ua-local-pill-btn selector">Повторити пошук</div>');
                 bindSelectorEvents(retryBtn, function () {
                     loadTorrents(true);
-                }, 'retry-torrents');
+                }, 'retry-torrents', false);
                 bodyEl.append(retryBtn);
                 updateControllerCollection(retryBtn[0]);
                 return;
@@ -2583,7 +2817,7 @@
                 activeFilter = 'all';
             }
 
-            var leftFilters = $('<div class="ua-local-torrent-filters-left"></div>');
+            var leftFilters = $('<div class="ua-local-seasons"></div>');
             var filterDefs = [
                 { key: 'all', label: 'Усі', count: allItems.length }
             ];
@@ -2601,17 +2835,10 @@
                     lastFocusKey = 'tfilter:' + fd.key;
                     lastFocused = null;
                     renderContent();
-                }, 'tfilter:' + fd.key);
+                }, 'tfilter:' + fd.key, false);
                 leftFilters.append(btn);
             });
-            filtersEl.append(leftFilters);
-
-            var refreshBtn = $('<div class="ua-local-pill-btn selector">Оновити</div>');
-            bindSelectorEvents(refreshBtn, function () {
-                lastFocusKey = 'tfilter:refresh';
-                loadTorrents(true);
-            }, 'tfilter:refresh');
-            filtersEl.append(refreshBtn);
+            pillsEl.append(leftFilters);
 
             var filtered = allItems.filter(function (x) { return matchesFilter(x, activeFilter); });
             bodyEl.append(
@@ -2619,8 +2846,10 @@
             );
 
             var list = $('<div class="ua-local-torrent-list"></div>');
+            var firstTorrentNode = null;
             filtered.forEach(function (item, idx) {
                 var card = $('<div class="ua-local-torrent-card selector"></div>');
+                if (!firstTorrentNode) firstTorrentNode = card[0];
                 card.append($('<div class="ua-local-torrent-title"></div>').text(item.title));
 
                 var metaRow = $('<div class="ua-local-torrent-meta"></div>');
@@ -2686,13 +2915,13 @@
                         },
                         movie
                     );
-                }, 'torrent:' + idx);
+                }, 'torrent:' + idx, false);
 
                 list.append(card);
             });
             bodyEl.append(list);
 
-            updateControllerCollection();
+            updateControllerCollection(!lastFocusKey ? firstTorrentNode : null);
         }
 
         function loadTorrents(forceRefresh) {
@@ -2727,16 +2956,21 @@
 
         this.create = function () {
             injectStyles();
-            innerEl.append(heroEl, filtersEl, bodyEl);
-            pageEl.append(backdropEl, innerEl);
-            scroll.append(pageEl);
+            rightInnerEl.append(pillsEl, bodyEl);
+            scroll.append(rightInnerEl);
+            mainColEl.append(scroll.render());
+            rootEl.append(sidebarEl, mainColEl);
+
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                window.addEventListener('resize', onResize);
+            }
 
             if (torrentsData && Array.isArray(torrentsData.items)) {
                 renderContent();
             } else {
                 loadTorrents(false);
             }
-            return scroll.render();
+            return rootEl;
         };
 
         this.start = function () {
@@ -2746,11 +2980,28 @@
                     updateControllerCollection();
                 },
                 left: function () {
-                    if (Navigator.canmove('left')) Navigator.move('left');
-                    else Lampa.Controller.toggle('menu');
+                    var activeNode = lastFocused;
+                    if (activeNode && sidebarEl[0] && sidebarEl[0].contains(activeNode)) {
+                        Lampa.Controller.toggle('menu');
+                    } else if (activeNode && pillsEl[0] && pillsEl[0].contains(activeNode)) {
+                        if (Navigator.canmove('left')) Navigator.move('left');
+                        else focusSidebarFallback();
+                    } else {
+                        focusSidebarFallback();
+                    }
                 },
                 right: function () {
-                    if (Navigator.canmove('right')) Navigator.move('right');
+                    var activeNode = lastFocused;
+                    if (activeNode && sidebarEl[0] && sidebarEl[0].contains(activeNode)) {
+                        var rightTarget = (lastRightFocused && mainColEl[0] && mainColEl[0].contains(lastRightFocused))
+                            ? lastRightFocused
+                            : mainColEl.find('.selector').first()[0];
+                        if (rightTarget) {
+                            Lampa.Controller.collectionFocus(rightTarget, rootEl);
+                        }
+                    } else if (Navigator.canmove('right')) {
+                        Navigator.move('right');
+                    }
                 },
                 up: function () {
                     if (Navigator.canmove('up')) Navigator.move('up');
@@ -2771,13 +3022,16 @@
         this.stop = function () {};
 
         this.render = function () {
-            return scroll.render();
+            return rootEl;
         };
 
         this.destroy = function () {
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                window.removeEventListener('resize', onResize);
+            }
             network.clear();
             scroll.destroy();
-            pageEl.remove();
+            rootEl.remove();
         };
     }
 

@@ -834,6 +834,13 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "contain: layout style paint" in plugin_resp.text
     assert "updateTorrentsButtonLabel" in plugin_resp.text
     assert "mask: false" in plugin_resp.text
+    assert "ua-local-split" in plugin_resp.text
+    assert "ua-local-sidebar" in plugin_resp.text
+    assert "ua-local-ep-row" in plugin_resp.text
+    assert "ua-local-voice-row" in plugin_resp.text
+    assert "ua-local-row-num-fallback" in plugin_resp.text
+    assert "formatRemainingLabel" in plugin_resp.text
+    assert "syncSplitHeight" in plugin_resp.text
     assert "openVoiceDrawer" in plugin_resp.text
     assert "getSourceGroups" in plugin_resp.text
     assert "ua-local-voice-btn" in plugin_resp.text
