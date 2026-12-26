@@ -850,6 +850,7 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "extractMovieFacts" in plugin_resp.text
     assert "currentColor" in plugin_resp.text
     assert "ua-local-row-play" not in plugin_resp.text
+    assert ".ua-local-voice-icon svg" in plugin_resp.text
     assert "openVoiceDrawer" in plugin_resp.text
     assert "getSourceGroups" in plugin_resp.text
     assert "ua-local-voice-btn" in plugin_resp.text

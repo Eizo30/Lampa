@@ -118,23 +118,23 @@
             '.ua-local-right-inner { padding: 1.1em 1.6em 3em; box-sizing: border-box; }',
 
             /* Sidebar poster row + facts + full-width title */
-            '.ua-local-poster-row { display: flex; align-items: flex-start; gap: 0.85em; }',
+            '.ua-local-poster-row { display: flex; align-items: flex-start; gap: 0.85em; flex-shrink: 0; }',
             '.ua-local-poster { width: 6.8em; height: 10.1em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
             '.ua-local-poster-empty { width: 6.8em; height: 10.1em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
             '.ua-local-poster-facts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.3em; padding-top: 0.1em; font-size: 0.84em; line-height: 1.3; color: inherit; }',
             '.ua-local-fact-line { color: inherit; opacity: 0.72; }',
             '.ua-local-fact-genres { color: inherit; opacity: 0.65; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
-            '.ua-local-title { font-size: 1.42em; font-weight: 700; line-height: 1.2; color: inherit; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-title { font-size: 1.42em; font-weight: 700; line-height: 1.2; color: inherit; flex-shrink: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
             '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; font-size: 0.85em; color: inherit; opacity: 0.72; }',
             '.ua-local-meta-dot { opacity: 0.5; }',
             '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.2em; font-size: 1.08em; font-weight: 700; color: #fbbf24; }',
             '.ua-local-overview { font-size: 0.88em; line-height: 1.38; color: inherit; opacity: 0.66; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0.85em; }',
 
             /* Sidebar action buttons — neutral translucent white */
-            '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.15em; }',
+            '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.15em; flex-shrink: 0; }',
             '.ua-local-side-btn, .ua-local-pill-btn { display: flex; align-items: center; gap: 0.55em; width: 100%; padding: 0.6em 0.95em; border-radius: 0.6em; background: rgba(255,255,255,0.10); color: inherit; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; text-align: left; }',
             '.ua-local-pill-btn { display: inline-flex; width: auto; }',
-            '.ua-local-side-btn svg, .ua-local-pill-btn svg { flex-shrink: 0; }',
+            '.ua-local-side-btn svg, .ua-local-pill-btn svg { width: 1em; height: 1em; min-width: 1em; max-width: 1em; flex-shrink: 0; display: block; }',
             '.ua-local-side-btn.focus, .ua-local-pill-btn.focus { background: #fff; color: #000; border-color: #fff; }',
             '.ua-local-voice-btn { max-width: 100%; }',
             '.ua-local-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }',
@@ -177,12 +177,14 @@
 
             /* Row text & icons */
             '.ua-local-voice-icon { position: relative; width: 3.4em; height: 2.9em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.10); color: inherit; display: flex; align-items: center; justify-content: center; overflow: hidden; }',
+            '.ua-local-voice-icon svg { width: 1.15em; height: 1.15em; min-width: 1.15em; max-width: 1.15em; display: block; }',
             '.ua-local-row-info { flex: 1; min-width: 0; }',
             '.ua-local-row-title { font-size: 1.02em; font-weight: 700; line-height: 1.25; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
             '.ua-local-row-sub { margin-top: 0.25em; font-size: 0.84em; color: inherit; opacity: 0.68; display: flex; flex-wrap: wrap; align-items: center; gap: 0.42em; }',
             '.ua-local-ep-time { font-weight: 600; color: inherit; opacity: 0.82; }',
             '.ua-local-row-right { flex-shrink: 0; padding-right: 0.25em; display: flex; align-items: center; justify-content: center; }',
             '.ua-local-row-check { display: inline-flex; color: #10b981; }',
+            '.ua-local-row-check svg { width: 1.2em; height: 1.2em; min-width: 1.2em; max-width: 1.2em; display: block; }',
 
             /* Torrents view */
             '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.20); border-color: rgba(16, 185, 129, 0.68); color: inherit; }',
