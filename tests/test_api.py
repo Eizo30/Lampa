@@ -829,7 +829,11 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "findResumeTarget" in plugin_resp.text
     assert "view--ua-local-direct" in plugin_resp.text
     assert ".buttons--container" in plugin_resp.text
-    assert "mask-image" in plugin_resp.text
+    assert "mask-image" not in plugin_resp.text
+    assert "watchedMapCache" in plugin_resp.text
+    assert "contain: layout style paint" in plugin_resp.text
+    assert "updateTorrentsButtonLabel" in plugin_resp.text
+    assert "mask: false" in plugin_resp.text
     assert "openVoiceDrawer" in plugin_resp.text
     assert "getSourceGroups" in plugin_resp.text
     assert "ua-local-voice-btn" in plugin_resp.text

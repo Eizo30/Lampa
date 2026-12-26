@@ -24,6 +24,8 @@
     var lastHistorySyncTs = 0;
     var lastHistorySyncProfile = '';
     var serverHistoryItems = [];
+    var watchedMapCache = null;
+    var lastCachedHistorySig = '';
 
     function injectStyles() {
         if (document.getElementById('ua-local-styles')) return;
@@ -33,13 +35,13 @@
         style.textContent = [
             '.ua-local-page { position: relative; padding: 0.9em 2.2em 3em; color: #fff; }',
             '.ua-local-backdrop { position: absolute; top: 0; left: 0; right: 0; height: 14.5em; overflow: hidden; pointer-events: none; z-index: 0; }',
-            '.ua-local-backdrop-img { position: absolute; inset: 0; background-size: cover; background-position: center 22%; opacity: 0.44; -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); }',
-            '.ua-local-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.38) 52%, rgba(0,0,0,0.12) 100%); -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); }',
+            '.ua-local-backdrop-img { position: absolute; inset: 0; background-size: cover; background-position: center 22%; opacity: 0.36; }',
+            '.ua-local-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(16,18,22,0.78) 0%, rgba(16,18,22,0.36) 55%, rgba(16,18,22,0.14) 100%), linear-gradient(to bottom, rgba(16,18,22,0.06) 0%, rgba(16,18,22,0.72) 68%, rgba(16,18,22,0.98) 100%); }',
             '.ua-local-inner { position: relative; z-index: 1; }',
 
             /* Header */
             '.ua-local-hero { display: flex; align-items: flex-start; gap: 1.25em; margin-bottom: 1em; }',
-            '.ua-local-poster { width: 5.5em; height: 8.2em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); box-shadow: 0 8px 22px rgba(0,0,0,0.45); }',
+            '.ua-local-poster { width: 5.5em; height: 8.2em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); }',
             '.ua-local-hero-info { flex: 1; min-width: 0; padding-top: 0.08em; }',
             '.ua-local-title { font-size: 1.75em; font-weight: 700; line-height: 1.15; margin-bottom: 0.25em; }',
             '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.48em; font-size: 0.92em; color: rgba(255,255,255,0.78); margin-bottom: 0.45em; }',
@@ -51,30 +53,30 @@
             /* Controls row */
             '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65em; margin-bottom: 0.85em; }',
             '.ua-local-controls-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; }',
-            '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.44em 1em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 0.9em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
-            '.ua-local-pill-btn.focus { background: #fff; color: #111; transform: scale(1.03); }',
+            '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.44em 1em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
+            '.ua-local-pill-btn.focus { background: #fff; color: #111; }',
             '.ua-local-voice-btn { max-width: 22em; }',
             '.ua-local-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }',
             '.ua-local-continue-btn { background: rgba(229, 160, 13, 0.92); color: #111; border-color: #e5a00d; font-weight: 700; }',
-            '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111; box-shadow: 0 0 18px rgba(255,255,255,0.35); }',
+            '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111; }',
             '.ua-local-profile-btn { padding: 0.32em 0.95em 0.32em 0.42em; border-color: rgba(255,255,255,0.22); }',
             '.ua-local-avatar { width: 1.42em; height: 1.42em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 800; color: #fff; flex-shrink: 0; }',
 
             /* Seasons row */
             '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.55em; margin-bottom: 0.8em; }',
-            '.ua-local-season-btn { padding: 0.36em 0.92em; border-radius: 1.6em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.88em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s; border: 2px solid transparent; }',
+            '.ua-local-season-btn { padding: 0.36em 0.92em; border-radius: 1.6em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
             '.ua-local-season-count { opacity: 0.68; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
             '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.24); border-color: #e5a00d; color: #ffd166; }',
             '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.85); color: #6ee7b7; }',
             '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.36); border-color: #e5a00d; color: #fff; }',
-            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111; transform: scale(1.04); }',
+            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111; }',
             '.ua-local-season-btn.focus .ua-local-season-count { opacity: 0.8; }',
             '.ua-local-section-title { font-size: 0.98em; font-weight: 700; color: rgba(255,255,255,0.9); margin-bottom: 0.65em; }',
 
             /* Unified cards (movie + episodes) */
             '.ua-local-movie-wrap { max-width: 28em; }',
-            '.ua-local-movie-card, .ua-local-ep-card { cursor: pointer; min-width: 0; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.75em; overflow: hidden; transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.15s; box-sizing: border-box; }',
-            '.ua-local-movie-card.focus, .ua-local-ep-card.focus { border-color: #fff; background: rgba(255,255,255,0.11); box-shadow: 0 0 0 2px rgba(255,255,255,0.22), 0 10px 26px rgba(0,0,0,0.55); transform: scale(1.025); }',
+            '.ua-local-movie-card, .ua-local-ep-card { cursor: pointer; min-width: 0; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.75em; overflow: hidden; box-sizing: border-box; contain: layout style paint; }',
+            '.ua-local-movie-card.focus, .ua-local-ep-card.focus { border-color: #fff; background: rgba(255,255,255,0.14); }',
             '.ua-local-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: rgba(255,255,255,0.08); background-size: cover; background-position: center; border: none; border-radius: 0; box-sizing: border-box; }',
             '.ua-local-thumb::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.12) 55%, rgba(0,0,0,0.25) 100%); }',
             '.ua-local-play-circle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 3.4em; height: 3.4em; border-radius: 50%; background: rgba(0,0,0,0.62); border: 2px solid rgba(255,255,255,0.85); display: flex; align-items: center; justify-content: center; font-size: 1.15em; color: #fff; padding-left: 0.15em; }',
@@ -87,20 +89,20 @@
 
             /* Episodes 4-column grid */
             '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1em; }',
-            '.ua-local-ep-card.is-watched .ua-local-thumb, .ua-local-movie-card.is-watched .ua-local-thumb { filter: brightness(0.62) saturate(0.65); }',
-            '.ua-local-ep-card.is-watched.focus .ua-local-thumb, .ua-local-movie-card.is-watched.focus .ua-local-thumb { filter: none; }',
+            '.ua-local-ep-card.is-watched .ua-local-thumb, .ua-local-movie-card.is-watched .ua-local-thumb { opacity: 0.55; }',
+            '.ua-local-ep-card.is-watched.focus .ua-local-thumb, .ua-local-movie-card.is-watched.focus .ua-local-thumb { opacity: 1; }',
             '.ua-local-ep-card.is-watched .ua-local-card-title, .ua-local-movie-card.is-watched .ua-local-card-title { color: rgba(255, 255, 255, 0.58); }',
             '.ua-local-ep-num { position: absolute; left: 0.5em; bottom: 0.55em; padding: 0.16em 0.48em; border-radius: 0.34em; background: rgba(0,0,0,0.74); font-size: 1.02em; font-weight: 800; line-height: 1.1; color: #fff; z-index: 2; }',
             '.ua-local-ep-time { position: absolute; right: 0.5em; bottom: 0.55em; padding: 0.16em 0.48em; border-radius: 0.34em; background: rgba(0,0,0,0.76); font-size: 0.78em; font-weight: 700; line-height: 1.15; color: #fff; z-index: 2; }',
-            '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(16, 185, 129, 0.94); color: #fff; font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.55); }',
-            '.ua-local-ep-inprogress { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(229, 160, 13, 0.92); color: #111; font-size: 0.78em; font-weight: 800; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.45); }',
+            '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(16, 185, 129, 0.94); color: #fff; font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; z-index: 2; }',
+            '.ua-local-ep-inprogress { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(229, 160, 13, 0.92); color: #111; font-size: 0.78em; font-weight: 800; z-index: 2; }',
 
             /* Torrents view */
             '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.28); border-color: #10b981; color: #6ee7b7; }',
             '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #111; }',
             '.ua-local-torrent-list { display: flex; flex-direction: column; gap: 0.65em; }',
-            '.ua-local-torrent-card { cursor: pointer; padding: 0.85em 1.05em; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.7em; transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.15s; box-sizing: border-box; }',
-            '.ua-local-torrent-card.focus { border-color: #fff; background: rgba(255,255,255,0.12); box-shadow: 0 0 0 2px rgba(255,255,255,0.2), 0 8px 20px rgba(0,0,0,0.45); transform: scale(1.01); }',
+            '.ua-local-torrent-card { cursor: pointer; padding: 0.85em 1.05em; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.7em; box-sizing: border-box; contain: layout style paint; }',
+            '.ua-local-torrent-card.focus { border-color: #fff; background: rgba(255,255,255,0.15); }',
             '.ua-local-torrent-title { font-size: 0.98em; font-weight: 700; line-height: 1.3; margin-bottom: 0.42em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
             '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.48em; font-size: 0.84em; color: rgba(255,255,255,0.74); }',
             '.ua-local-t-badge { display: inline-block; padding: 0.1em 0.48em; border-radius: 0.32em; font-size: 0.86em; font-weight: 700; border: 1px solid rgba(255,255,255,0.3); color: #fff; background: rgba(255,255,255,0.08); }',
@@ -244,9 +246,17 @@
     function saveCachedHistoryItems(profileId, items) {
         if (!profileId || !Array.isArray(items)) return;
         try {
+            var sliced = items.slice(0, 30);
+            var sig = profileId;
+            for (var i = 0; i < sliced.length; i++) {
+                var it = sliced[i] || {};
+                sig += '|' + (it.media_id || '') + ':' + (it.updated_at || 0) + ':' + (it.percent || 0);
+            }
+            if (sig === lastCachedHistorySig) return;
+            lastCachedHistorySig = sig;
             var map = Lampa.Storage.get(STORAGE_HISTORY_CACHE_KEY, {});
             if (!map || typeof map !== 'object') map = {};
-            map[profileId] = items.slice(0, 30);
+            map[profileId] = sliced;
             Lampa.Storage.set(STORAGE_HISTORY_CACHE_KEY, map);
         } catch (err) {}
     }
@@ -454,7 +464,7 @@
             if (typeof document === 'undefined' || !document.hidden) {
                 syncNativeLampaHistory(getActiveProfileId(), false);
             }
-        }, 60000);
+        }, 180000);
     }
 
     function flushActivePlayback(data, force) {
@@ -615,8 +625,10 @@
     }
 
     function getWatchedMap() {
+        if (watchedMapCache !== null) return watchedMapCache;
         var data = Lampa.Storage.get(STORAGE_WATCHED_KEY, {});
-        return data && typeof data === 'object' ? data : {};
+        watchedMapCache = (data && typeof data === 'object') ? data : {};
+        return watchedMapCache;
     }
 
     function getShowKey(movie) {
@@ -948,7 +960,7 @@
 
     function UaLocalComponent(object) {
         var network = new Lampa.Reguest();
-        var scroll = new Lampa.Scroll({ mask: true, over: true });
+        var scroll = new Lampa.Scroll({ mask: false, over: true });
         var pageEl = $('<div class="ua-local-page"></div>');
         var backdropEl = $('<div class="ua-local-backdrop"><div class="ua-local-backdrop-img"></div></div>');
         var innerEl = $('<div class="ua-local-inner"></div>');
@@ -958,6 +970,8 @@
 
         var lastFocused = null;
         var lastFocusKey = '';
+        var lastScrollRowY = -9999;
+        var needsRenderOnStart = false;
         var currentData = null;
         var remoteHistory = null;
         var selectedVoiceIdx = 0;
@@ -973,7 +987,8 @@
         var mediaId = getShowKey(movie);
         var compactCard = buildCompactMovieCard(movie);
         var posterUrl = resolveImageUrl(movie.poster_path, 'w342') || movie.img || '';
-        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w1280') || posterUrl;
+        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w780') || posterUrl;
+        var thumbFallbackUrl = resolveImageUrl(movie.backdrop_path, 'w500') || posterUrl;
         var runtimeMinutes = (movie.episode_run_time && movie.episode_run_time[0]) || movie.runtime || 0;
 
         function findElementByFocusKey(key) {
@@ -1003,9 +1018,6 @@
                 }
             }
             Lampa.Controller.collectionFocus(target, scroll.render());
-            if (target) {
-                scroll.update($(target), true);
-            }
         }
 
         function bindSelectorEvents(el, onActivate, focusKey) {
@@ -1013,7 +1025,11 @@
             el.on('hover:focus', function () {
                 lastFocused = el[0];
                 if (focusKey) lastFocusKey = focusKey;
-                scroll.update(el, true);
+                var rowY = el[0] ? el[0].offsetTop : -9999;
+                if (lastScrollRowY < -9000 || Math.abs(rowY - lastScrollRowY) > 8) {
+                    lastScrollRowY = rowY;
+                    scroll.update(el, true);
+                }
             });
             el.on('hover:enter click', function () {
                 onActivate();
@@ -1953,9 +1969,25 @@
                     .css('background-color', prof.color || '#0ea5e9')
                     .text(letter)
             );
-            profBtn.append($('<span></span>').text('Профіль: ' + prof.name));
+            profBtn.append($('<span class="ua-local-profile-label"></span>').text('Профіль: ' + prof.name));
             bindSelectorEvents(profBtn, openProfileDrawer, 'profile');
             controlsEl.append(profBtn);
+        }
+
+        function updateTorrentsButtonLabel() {
+            var btn = controlsEl.find('[data-focus-key="torrents"]');
+            if (!btn.length) return;
+            var cnt = (torrentsData && Array.isArray(torrentsData.items)) ? torrentsData.items.length : 0;
+            btn.text('Торренти' + (cnt > 0 ? ' (' + cnt + ')' : ''));
+        }
+
+        function updateProfileButtonView() {
+            var btn = controlsEl.find('[data-focus-key="profile"]');
+            if (!btn.length) return;
+            var prof = getActiveProfileInfo();
+            var letter = String(prof.name || 'П').trim().charAt(0).toUpperCase() || 'П';
+            btn.find('.ua-local-avatar').css('background-color', prof.color || '#0ea5e9').text(letter);
+            btn.find('.ua-local-profile-label').text('Профіль: ' + prof.name);
         }
 
         function renderMovieView(activeVoice) {
@@ -1971,8 +2003,8 @@
             var card = $('<div class="ua-local-movie-card selector"></div>');
             if (watched) card.addClass('is-watched');
             var thumb = $('<div class="ua-local-thumb"></div>');
-            if (backdropUrl) {
-                thumb.css('background-image', 'url("' + backdropUrl + '")');
+            if (thumbFallbackUrl) {
+                thumb.css('background-image', 'url("' + thumbFallbackUrl + '")');
             }
             thumb.append('<div class="ua-local-play-circle">▶</div>');
 
@@ -2127,7 +2159,7 @@
                 var card = $('<div class="ua-local-ep-card selector"></div>');
                 if (watched) card.addClass('is-watched');
                 var thumb = $('<div class="ua-local-thumb"></div>');
-                var epThumbUrl = ep.image || backdropUrl;
+                var epThumbUrl = ep.image || thumbFallbackUrl;
                 if (epThumbUrl) {
                     thumb.css('background-image', 'url("' + epThumbUrl + '")');
                 }
@@ -2233,10 +2265,7 @@
                     torrentsData = { items: [], total_found: 0, ukrainian_only: true };
                 }
                 if (currentData) {
-                    renderControls(currentData.voices && currentData.voices.length
-                        ? (currentData.voices[selectedVoiceIdx] || currentData.voices[0])
-                        : null);
-                    updateControllerCollection();
+                    updateTorrentsButtonLabel();
                 }
             };
             if (typeof window.fetch === 'function') {
@@ -2250,6 +2279,7 @@
         }
 
         function renderContent() {
+            lastScrollRowY = -9999;
             renderHero();
             controlsEl.empty();
             bodyEl.empty();
@@ -2289,12 +2319,19 @@
             var queryUrl = buildSearchUrl(movie);
             loadTorrentsData();
             loadProfilesList(function () {
-                if (currentData) renderControls(currentData.voices[selectedVoiceIdx] || currentData.voices[0]);
+                if (currentData) updateProfileButtonView();
             });
             fetchRemoteMediaHistory(function () {
                 if (currentData) {
+                    var prevVoiceIdx = selectedVoiceIdx;
+                    var prevSeasonIdx = selectedSeasonIdx;
                     applySavedVoiceAndSeason(currentData);
-                    renderContent();
+                    var hasRemoteProgress = Boolean(
+                        remoteHistory && remoteHistory.progress && Object.keys(remoteHistory.progress).length > 0
+                    );
+                    if (hasRemoteProgress || selectedVoiceIdx !== prevVoiceIdx || selectedSeasonIdx !== prevSeasonIdx) {
+                        renderContent();
+                    }
                 }
             });
 
@@ -2337,11 +2374,14 @@
 
         this.start = function () {
             activeComponentRefresh = refreshCurrentView;
+            var hadPlayback = Boolean(activePlayback);
             if (activePlayback) {
                 flushActivePlayback(null, true);
                 activePlayback = null;
             }
-            if (currentData) {
+            lastScrollRowY = -9999;
+            if (currentData && (hadPlayback || needsRenderOnStart)) {
+                needsRenderOnStart = false;
                 renderContent();
             }
             Lampa.Controller.add('content', {
@@ -2389,7 +2429,7 @@
 
     function UaLocalTorrentsComponent(object) {
         var network = new Lampa.Reguest();
-        var scroll = new Lampa.Scroll({ mask: true, over: true });
+        var scroll = new Lampa.Scroll({ mask: false, over: true });
         var pageEl = $('<div class="ua-local-page"></div>');
         var backdropEl = $('<div class="ua-local-backdrop"><div class="ua-local-backdrop-img"></div></div>');
         var innerEl = $('<div class="ua-local-inner"></div>');
@@ -2399,6 +2439,7 @@
 
         var lastFocused = null;
         var lastFocusKey = '';
+        var lastScrollRowY = -9999;
         var torrentsData = (object && object.torrentsData && Array.isArray(object.torrentsData.items))
             ? object.torrentsData
             : null;
@@ -2413,7 +2454,7 @@
         var mediaId = getShowKey(movie);
         var compactCard = buildCompactMovieCard(movie);
         var posterUrl = resolveImageUrl(movie.poster_path, 'w342') || movie.img || '';
-        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w1280') || posterUrl;
+        var backdropUrl = resolveImageUrl(movie.backdrop_path, 'w780') || posterUrl;
 
         function findElementByFocusKey(key) {
             if (!key) return null;
@@ -2442,9 +2483,6 @@
                 }
             }
             Lampa.Controller.collectionFocus(target, scroll.render());
-            if (target) {
-                scroll.update($(target), true);
-            }
         }
 
         function bindSelectorEvents(el, onActivate, focusKey) {
@@ -2452,7 +2490,11 @@
             el.on('hover:focus', function () {
                 lastFocused = el[0];
                 if (focusKey) lastFocusKey = focusKey;
-                scroll.update(el, true);
+                var rowY = el[0] ? el[0].offsetTop : -9999;
+                if (lastScrollRowY < -9000 || Math.abs(rowY - lastScrollRowY) > 8) {
+                    lastScrollRowY = rowY;
+                    scroll.update(el, true);
+                }
             });
             el.on('hover:enter click', function () {
                 onActivate();
@@ -2506,6 +2548,7 @@
         }
 
         function renderContent() {
+            lastScrollRowY = -9999;
             renderHero();
             filtersEl.empty();
             bodyEl.empty();
@@ -2697,6 +2740,7 @@
         };
 
         this.start = function () {
+            lastScrollRowY = -9999;
             Lampa.Controller.add('content', {
                 toggle: function () {
                     updateControllerCollection();
