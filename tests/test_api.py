@@ -841,6 +841,15 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "ua-local-row-num-fallback" in plugin_resp.text
     assert "formatRemainingLabel" in plugin_resp.text
     assert "syncSplitHeight" in plugin_resp.text
+    assert "#10151e" not in plugin_resp.text
+    assert "#141a24" not in plugin_resp.text
+    assert "#1e2633" not in plugin_resp.text
+    assert "background: transparent" in plugin_resp.text
+    assert "ua-local-poster-row" in plugin_resp.text
+    assert "ua-local-poster-facts" in plugin_resp.text
+    assert "extractMovieFacts" in plugin_resp.text
+    assert "currentColor" in plugin_resp.text
+    assert "ua-local-row-play" not in plugin_resp.text
     assert "openVoiceDrawer" in plugin_resp.text
     assert "getSourceGroups" in plugin_resp.text
     assert "ua-local-voice-btn" in plugin_resp.text

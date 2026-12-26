@@ -27,110 +27,180 @@
     var watchedMapCache = null;
     var lastCachedHistorySig = '';
 
+    var SVG_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+    var SVG_CHEVRON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+    var SVG_CHECK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+
+    var COUNTRY_NAMES_UK = {
+        US: 'США',
+        GB: 'Велика Британія',
+        UK: 'Велика Британія',
+        UA: 'Україна',
+        CA: 'Канада',
+        FR: 'Франція',
+        DE: 'Німеччина',
+        JP: 'Японія',
+        KR: 'Південна Корея',
+        ES: 'Іспанія',
+        IT: 'Італія',
+        AU: 'Австралія',
+        PL: 'Польща'
+    };
+
+    function extractMovieFacts(movie, currentData, runtimeMinutes) {
+        movie = movie || {};
+        var rating = (movie.vote_average && Number(movie.vote_average) > 0)
+            ? Number(movie.vote_average).toFixed(1)
+            : '';
+        var year = resolveMovieYear(movie);
+        var country = '';
+        if (Array.isArray(movie.production_countries) && movie.production_countries.length) {
+            var pc = movie.production_countries[0];
+            var iso = pc && pc.iso_3166_1 ? String(pc.iso_3166_1).toUpperCase() : '';
+            country = COUNTRY_NAMES_UK[iso] || (pc && pc.name) || iso;
+        } else if (Array.isArray(movie.origin_country) && movie.origin_country.length) {
+            var oc = String(movie.origin_country[0] || '').toUpperCase();
+            country = COUNTRY_NAMES_UK[oc] || oc;
+        }
+        var yearCountry = [year, country].filter(Boolean).join(' · ');
+        var runtimeText = runtimeMinutes ? (runtimeMinutes + ' хв') : '';
+
+        var seasonsText = '';
+        var isTv = resolveMediaType(movie) === 'tv' || (currentData && currentData.type === 'tv');
+        if (isTv) {
+            var nSeasons = Number(movie.number_of_seasons || 0);
+            var nEpisodes = Number(movie.number_of_episodes || 0);
+            if (!nSeasons && currentData && Array.isArray(currentData.voices) && currentData.voices[0] && Array.isArray(currentData.voices[0].seasons)) {
+                var vSeasons = currentData.voices[0].seasons;
+                nSeasons = vSeasons.length;
+                if (!nEpisodes) {
+                    for (var i = 0; i < vSeasons.length; i++) {
+                        nEpisodes += (vSeasons[i].episodes && vSeasons[i].episodes.length) || 0;
+                    }
+                }
+            }
+            var sParts = [];
+            if (nSeasons > 0) sParts.push(nSeasons + ' сез.');
+            if (nEpisodes > 0) sParts.push(nEpisodes + ' сер.');
+            seasonsText = sParts.join(' · ');
+        }
+
+        var genresText = '';
+        if (Array.isArray(movie.genres) && movie.genres.length) {
+            var gNames = [];
+            for (var g = 0; g < movie.genres.length && gNames.length < 3; g++) {
+                var gn = movie.genres[g] && movie.genres[g].name;
+                if (gn) gNames.push(gn);
+            }
+            genresText = gNames.join(', ');
+        }
+
+        return {
+            rating: rating,
+            yearCountry: yearCountry,
+            runtimeText: runtimeText,
+            seasonsText: seasonsText,
+            genresText: genresText
+        };
+    }
+
     function injectStyles() {
         if (document.getElementById('ua-local-styles')) return;
 
         var style = document.createElement('style');
         style.id = 'ua-local-styles';
         style.textContent = [
-            /* 2-column split TV layout */
-            '.ua-local-split { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; background: #10151e; color: #f3f4f6; box-sizing: border-box; }',
-            '.ua-local-sidebar { width: 29%; min-width: 16em; max-width: 24em; flex-shrink: 0; background: #141a24; border-right: 1px solid rgba(255,255,255,0.07); padding: 1.15em 1.25em 1.4em; display: flex; flex-direction: column; gap: 0.72em; overflow: hidden; box-sizing: border-box; }',
-            '.ua-local-main { flex: 1; min-width: 0; height: 100%; overflow: hidden; position: relative; box-sizing: border-box; }',
+            /* 2-column split TV layout — transparent to inherit Lampa theme */
+            '.ua-local-split { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; background: transparent; color: inherit; box-sizing: border-box; }',
+            '.ua-local-sidebar { width: 31%; min-width: 17em; max-width: 25em; flex-shrink: 0; background: transparent; border-right: 1px solid rgba(255,255,255,0.08); padding: 1.1em 1.25em 1.4em; display: flex; flex-direction: column; gap: 0.72em; overflow: hidden; box-sizing: border-box; color: inherit; }',
+            '.ua-local-main { flex: 1; min-width: 0; height: 100%; overflow: hidden; position: relative; background: transparent; color: inherit; box-sizing: border-box; }',
             '.ua-local-main > .scroll { height: 100%; }',
-            '.ua-local-right-inner { padding: 1.15em 1.6em 3em; box-sizing: border-box; }',
+            '.ua-local-right-inner { padding: 1.1em 1.6em 3em; box-sizing: border-box; }',
 
-            /* Sidebar poster & meta */
-            '.ua-local-poster { width: 8em; height: 11.8em; border-radius: 0.55em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
-            '.ua-local-poster-empty { width: 8em; height: 11.8em; border-radius: 0.55em; flex-shrink: 0; background: #263142; border: 1px solid rgba(255,255,255,0.08); }',
-            '.ua-local-title { font-size: 1.5em; font-weight: 700; line-height: 1.18; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
-            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; font-size: 0.85em; color: rgba(255,255,255,0.68); }',
-            '.ua-local-meta-dot { opacity: 0.45; }',
-            '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.2em; font-weight: 700; color: #fbbf24; }',
-            '.ua-local-quality-badge { display: inline-block; padding: 0.08em 0.45em; border: 1px solid rgba(255,255,255,0.35); border-radius: 0.3em; font-size: 0.82em; font-weight: 600; color: #fff; background: rgba(255,255,255,0.08); }',
-            '.ua-local-overview { font-size: 0.88em; line-height: 1.38; color: rgba(255,255,255,0.66); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0.85em; }',
+            /* Sidebar poster row + facts + full-width title */
+            '.ua-local-poster-row { display: flex; align-items: flex-start; gap: 0.85em; }',
+            '.ua-local-poster { width: 6.8em; height: 10.1em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
+            '.ua-local-poster-empty { width: 6.8em; height: 10.1em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
+            '.ua-local-poster-facts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.3em; padding-top: 0.1em; font-size: 0.84em; line-height: 1.3; color: inherit; }',
+            '.ua-local-fact-line { color: inherit; opacity: 0.72; }',
+            '.ua-local-fact-genres { color: inherit; opacity: 0.65; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-title { font-size: 1.42em; font-weight: 700; line-height: 1.2; color: inherit; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; font-size: 0.85em; color: inherit; opacity: 0.72; }',
+            '.ua-local-meta-dot { opacity: 0.5; }',
+            '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.2em; font-size: 1.08em; font-weight: 700; color: #fbbf24; }',
+            '.ua-local-overview { font-size: 0.88em; line-height: 1.38; color: inherit; opacity: 0.66; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0.85em; }',
 
-            /* Sidebar action buttons */
-            '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.2em; }',
-            '.ua-local-side-btn, .ua-local-pill-btn { display: flex; align-items: center; gap: 0.5em; width: 100%; padding: 0.6em 0.95em; border-radius: 0.6em; background: #1e2633; color: #f3f4f6; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; text-align: left; }',
+            /* Sidebar action buttons — neutral translucent white */
+            '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.15em; }',
+            '.ua-local-side-btn, .ua-local-pill-btn { display: flex; align-items: center; gap: 0.55em; width: 100%; padding: 0.6em 0.95em; border-radius: 0.6em; background: rgba(255,255,255,0.10); color: inherit; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; text-align: left; }',
             '.ua-local-pill-btn { display: inline-flex; width: auto; }',
-            '.ua-local-side-btn.focus, .ua-local-pill-btn.focus { background: #fff; color: #111827; border-color: #fff; }',
+            '.ua-local-side-btn svg, .ua-local-pill-btn svg { flex-shrink: 0; }',
+            '.ua-local-side-btn.focus, .ua-local-pill-btn.focus { background: #fff; color: #000; border-color: #fff; }',
             '.ua-local-voice-btn { max-width: 100%; }',
             '.ua-local-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }',
-            '.ua-local-continue-btn { background: #e5a00d; color: #111827; border-color: #e5a00d; font-weight: 700; }',
-            '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111827; }',
+            '.ua-local-continue-btn { font-weight: 700; }',
+            '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #000; }',
             '.ua-local-profile-btn { padding: 0.45em 0.85em 0.45em 0.55em; border-color: rgba(255,255,255,0.12); }',
             '.ua-local-avatar { width: 1.5em; height: 1.5em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 800; color: #fff; flex-shrink: 0; }',
 
             /* Seasons & filter pills row */
             '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.5em; margin-bottom: 0.95em; }',
-            '.ua-local-season-btn { padding: 0.4em 0.9em; border-radius: 0.58em; background: #1e2633; color: #d1d5db; font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
-            '.ua-local-season-count { opacity: 0.7; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
-            '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.22); border-color: #e5a00d; color: #ffd166; }',
-            '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.75); color: #6ee7b7; }',
-            '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.34); border-color: #e5a00d; color: #fff; }',
-            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111827; }',
-            '.ua-local-season-btn.focus .ua-local-season-count { opacity: 0.8; }',
-            '.ua-local-section-title { font-size: 0.9em; font-weight: 700; color: rgba(255,255,255,0.78); margin-bottom: 0.6em; }',
+            '.ua-local-season-btn { padding: 0.4em 0.9em; border-radius: 0.58em; background: rgba(255,255,255,0.08); color: inherit; font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
+            '.ua-local-season-count { opacity: 0.68; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
+            '.ua-local-season-btn.is-active { background: rgba(255,255,255,0.20); border-color: rgba(255,255,255,0.45); color: inherit; }',
+            '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.20); border-color: rgba(16, 185, 129, 0.68); color: inherit; }',
+            '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.34); border-color: rgba(255,255,255,0.65); color: inherit; }',
+            '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #000; }',
+            '.ua-local-season-btn.focus .ua-local-season-count { opacity: 0.78; }',
+            '.ua-local-section-title { font-size: 0.9em; font-weight: 700; color: inherit; opacity: 0.72; margin-bottom: 0.6em; }',
 
-            /* Episode & Voice row lists */
+            /* Episode & Voice row lists — neutral translucent white */
             '.ua-local-ep-list, .ua-local-voice-list { display: flex; flex-direction: column; gap: 0.6em; }',
-            '.ua-local-ep-row, .ua-local-voice-row { display: flex; align-items: center; gap: 0.95em; padding: 0.58em 0.8em; background: #1e2633; border: 2px solid rgba(255,255,255,0.05); border-radius: 0.72em; cursor: pointer; box-sizing: border-box; contain: layout style paint; }',
-            '.ua-local-ep-row.focus, .ua-local-voice-row.focus { background: #fff; border-color: #fff; color: #111827; }',
+            '.ua-local-ep-row, .ua-local-voice-row { display: flex; align-items: center; gap: 0.95em; padding: 0.58em 0.8em; background: rgba(255,255,255,0.07); border: 2px solid transparent; border-radius: 0.72em; cursor: pointer; box-sizing: border-box; color: inherit; contain: layout style paint; }',
+            '.ua-local-ep-row.focus, .ua-local-voice-row.focus { background: #fff; border-color: #fff; color: #000; }',
             '.ua-local-ep-row.is-watched .ua-local-row-thumb { opacity: 0.52; }',
             '.ua-local-ep-row.is-watched.focus .ua-local-row-thumb { opacity: 1; }',
-            '.ua-local-ep-row.is-watched .ua-local-row-title, .ua-local-voice-row.is-watched .ua-local-row-title { color: rgba(255,255,255,0.68); }',
-            '.ua-local-ep-row.focus .ua-local-row-title, .ua-local-voice-row.focus .ua-local-row-title { color: #111827; }',
-            '.ua-local-ep-row.focus .ua-local-row-sub, .ua-local-voice-row.focus .ua-local-row-sub { color: #374151; }',
-            '.ua-local-ep-row.focus .ua-local-ep-time, .ua-local-voice-row.focus .ua-local-ep-time { color: #1f2937; }',
+            '.ua-local-ep-row.is-watched .ua-local-row-title, .ua-local-voice-row.is-watched .ua-local-row-title { opacity: 0.68; }',
+            '.ua-local-ep-row.is-watched.focus .ua-local-row-title, .ua-local-voice-row.is-watched.focus .ua-local-row-title { opacity: 1; }',
             '.ua-local-ep-row.focus .ua-local-row-check, .ua-local-voice-row.focus .ua-local-row-check { color: #059669; }',
-            '.ua-local-ep-row.focus .ua-local-row-play, .ua-local-voice-row.focus .ua-local-row-play { color: #111827; }',
-            '.ua-local-ep-row.focus .ua-local-voice-icon, .ua-local-voice-row.focus .ua-local-voice-icon { background: #e5e7eb; color: #111827; }',
-            '.ua-local-voice-row.focus .ua-local-t-badge { background: #e5e7eb; border-color: #cbd5e1; color: #111827; }',
-            '.ua-local-voice-row.focus .ua-local-t-badge.is-uk { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }',
-            '.ua-local-voice-row.focus .ua-local-t-badge.is-hdr { background: #fef3c7; border-color: #fcd34d; color: #92400e; }',
+            '.ua-local-ep-row.focus .ua-local-voice-icon, .ua-local-voice-row.focus .ua-local-voice-icon { background: rgba(0,0,0,0.08); color: inherit; }',
+            '.ua-local-ep-row.focus .ua-local-row-num-fallback { background: rgba(0,0,0,0.08); color: inherit; }',
+            '.ua-local-voice-row.focus .ua-local-t-badge { background: rgba(0,0,0,0.08); border-color: rgba(0,0,0,0.18); color: inherit; }',
 
             /* Row thumbnail & fallback */
-            '.ua-local-row-thumb { position: relative; width: 9.2em; aspect-ratio: 16 / 9; flex-shrink: 0; border-radius: 0.48em; overflow: hidden; background: #2c3849; background-size: cover; background-position: center; }',
-            '.ua-local-row-num-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 1.55em; font-weight: 800; color: #fff; background: #36455a; }',
+            '.ua-local-row-thumb { position: relative; width: 9.2em; aspect-ratio: 16 / 9; flex-shrink: 0; border-radius: 0.48em; overflow: hidden; background: rgba(255,255,255,0.08); background-size: cover; background-position: center; }',
+            '.ua-local-row-num-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 1.55em; font-weight: 800; color: inherit; background: rgba(255,255,255,0.12); }',
             '.ua-local-ep-num { position: absolute; left: 0.38em; bottom: 0.45em; padding: 0.1em 0.42em; border-radius: 0.28em; background: rgba(0,0,0,0.78); font-size: 0.85em; font-weight: 800; line-height: 1.15; color: #fff; z-index: 2; }',
             '.ua-local-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.45); z-index: 2; }',
             '.ua-local-progress-fill { height: 100%; background: #e5a00d; }',
             '.ua-local-progress-fill.is-done { background: #10b981; }',
 
             /* Row text & icons */
-            '.ua-local-voice-icon { position: relative; width: 3.4em; height: 2.9em; border-radius: 0.5em; flex-shrink: 0; background: #283344; color: #e5a00d; display: flex; align-items: center; justify-content: center; font-size: 1.1em; overflow: hidden; }',
+            '.ua-local-voice-icon { position: relative; width: 3.4em; height: 2.9em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.10); color: inherit; display: flex; align-items: center; justify-content: center; overflow: hidden; }',
             '.ua-local-row-info { flex: 1; min-width: 0; }',
-            '.ua-local-row-title { font-size: 1.02em; font-weight: 700; line-height: 1.25; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-            '.ua-local-row-sub { margin-top: 0.25em; font-size: 0.84em; color: rgba(255,255,255,0.62); display: flex; flex-wrap: wrap; align-items: center; gap: 0.42em; }',
-            '.ua-local-ep-time { font-weight: 600; color: rgba(255,255,255,0.78); }',
+            '.ua-local-row-title { font-size: 1.02em; font-weight: 700; line-height: 1.25; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+            '.ua-local-row-sub { margin-top: 0.25em; font-size: 0.84em; color: inherit; opacity: 0.68; display: flex; flex-wrap: wrap; align-items: center; gap: 0.42em; }',
+            '.ua-local-ep-time { font-weight: 600; color: inherit; opacity: 0.82; }',
             '.ua-local-row-right { flex-shrink: 0; padding-right: 0.25em; display: flex; align-items: center; justify-content: center; }',
-            '.ua-local-row-check { font-size: 1.2em; font-weight: 800; color: #10b981; }',
-            '.ua-local-row-play { font-size: 0.95em; color: rgba(255,255,255,0.42); }',
+            '.ua-local-row-check { display: inline-flex; color: #10b981; }',
 
             /* Torrents view */
-            '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.24); border-color: #10b981; color: #6ee7b7; }',
-            '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #111827; }',
+            '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.20); border-color: rgba(16, 185, 129, 0.68); color: inherit; }',
+            '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #000; }',
             '.ua-local-torrent-list { display: flex; flex-direction: column; gap: 0.6em; }',
-            '.ua-local-torrent-card { cursor: pointer; padding: 0.82em 1em; background: #1e2633; border: 2px solid rgba(255,255,255,0.05); border-radius: 0.7em; box-sizing: border-box; contain: layout style paint; }',
-            '.ua-local-torrent-card.focus { border-color: #fff; background: #fff; color: #111827; }',
-            '.ua-local-torrent-card.focus .ua-local-torrent-title { color: #111827; }',
-            '.ua-local-torrent-card.focus .ua-local-torrent-meta { color: #374151; }',
-            '.ua-local-torrent-card.focus .ua-local-t-badge { background: #e5e7eb; border-color: #cbd5e1; color: #111827; }',
-            '.ua-local-torrent-card.focus .ua-local-t-badge.is-uk { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }',
-            '.ua-local-torrent-card.focus .ua-local-t-badge.is-hdr { background: #fef3c7; border-color: #fcd34d; color: #92400e; }',
+            '.ua-local-torrent-card { cursor: pointer; padding: 0.82em 1em; background: rgba(255,255,255,0.07); border: 2px solid transparent; border-radius: 0.7em; box-sizing: border-box; color: inherit; contain: layout style paint; }',
+            '.ua-local-torrent-card.focus { border-color: #fff; background: #fff; color: #000; }',
+            '.ua-local-torrent-card.focus .ua-local-t-badge { background: rgba(0,0,0,0.08); border-color: rgba(0,0,0,0.18); color: inherit; }',
             '.ua-local-torrent-card.focus .ua-local-t-seeds { color: #059669; }',
-            '.ua-local-torrent-card.focus .ua-local-t-seeds.is-low { color: #6b7280; }',
-            '.ua-local-torrent-title { font-size: 0.96em; font-weight: 700; line-height: 1.3; margin-bottom: 0.4em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
-            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; font-size: 0.84em; color: rgba(255,255,255,0.72); }',
-            '.ua-local-t-badge { display: inline-block; padding: 0.08em 0.45em; border-radius: 0.3em; font-size: 0.84em; font-weight: 700; border: 1px solid rgba(255,255,255,0.22); color: #e5e7eb; background: rgba(255,255,255,0.08); }',
-            '.ua-local-t-badge.is-uk { border-color: rgba(56,189,248,0.6); color: #7dd3fc; background: rgba(14,165,233,0.16); }',
-            '.ua-local-t-badge.is-hdr { border-color: rgba(229,160,13,0.6); color: #ffd166; background: rgba(229,160,13,0.18); }',
+            '.ua-local-torrent-card.focus .ua-local-t-seeds.is-low { color: inherit; opacity: 0.55; }',
+            '.ua-local-torrent-title { font-size: 0.96em; font-weight: 700; line-height: 1.3; margin-bottom: 0.4em; color: inherit; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; font-size: 0.84em; color: inherit; opacity: 0.72; }',
+            '.ua-local-t-badge { display: inline-block; padding: 0.08em 0.45em; border-radius: 0.3em; font-size: 0.84em; font-weight: 600; border: 1px solid rgba(255,255,255,0.18); color: inherit; background: rgba(255,255,255,0.10); }',
             '.ua-local-t-seeds { color: #34d399; font-weight: 700; }',
-            '.ua-local-t-seeds.is-low { color: rgba(255, 255, 255, 0.42); font-weight: 600; }',
+            '.ua-local-t-seeds.is-low { color: inherit; opacity: 0.5; font-weight: 600; }',
 
             /* Status / Empty / Error */
-            '.ua-local-status { padding: 1.6em 0; font-size: 1.08em; color: rgba(255,255,255,0.74); }'
+            '.ua-local-status { padding: 1.6em 0; font-size: 1.08em; color: inherit; opacity: 0.72; }'
         ].join('\n');
 
         document.head.appendChild(style);
@@ -1106,46 +1176,34 @@
         function renderHero() {
             sidebarEl.empty();
 
+            var posterRow = $('<div class="ua-local-poster-row"></div>');
             if (posterUrl) {
-                sidebarEl.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
+                posterRow.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
             } else {
-                sidebarEl.append('<div class="ua-local-poster-empty"></div>');
+                posterRow.append('<div class="ua-local-poster-empty"></div>');
             }
+
+            var facts = extractMovieFacts(movie, currentData, runtimeMinutes);
+            var factsCol = $('<div class="ua-local-poster-facts"></div>');
+            if (facts.rating) {
+                factsCol.append($('<div class="ua-local-rating"></div>').text('★ ' + facts.rating));
+            }
+            if (facts.yearCountry) {
+                factsCol.append($('<div class="ua-local-fact-line"></div>').text(facts.yearCountry));
+            }
+            if (facts.runtimeText) {
+                factsCol.append($('<div class="ua-local-fact-line"></div>').text(facts.runtimeText));
+            }
+            if (facts.seasonsText) {
+                factsCol.append($('<div class="ua-local-fact-line"></div>').text(facts.seasonsText));
+            }
+            if (facts.genresText) {
+                factsCol.append($('<div class="ua-local-fact-genres"></div>').text(facts.genresText));
+            }
+            posterRow.append(factsCol);
+            sidebarEl.append(posterRow);
 
             sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
-
-            var metaEl = $('<div class="ua-local-meta"></div>');
-            var metaParts = [];
-            if (movieYear) metaParts.push(movieYear);
-
-            var activeVoice = (currentData && currentData.voices && currentData.voices[selectedVoiceIdx]) || null;
-            var metaInfo = activeVoice ? parseVoiceMeta(activeVoice) : null;
-            if (runtimeMinutes) metaParts.push(runtimeMinutes + ' хв');
-
-            metaParts.forEach(function (part, idx) {
-                if (idx > 0) metaEl.append('<span class="ua-local-meta-dot">·</span>');
-                metaEl.append($('<span></span>').text(part));
-            });
-
-            if (movie.vote_average && Number(movie.vote_average) > 0) {
-                if (metaParts.length > 0) metaEl.append('<span class="ua-local-meta-dot">·</span>');
-                metaEl.append(
-                    $('<span class="ua-local-rating"></span>').text('★ ' + Number(movie.vote_average).toFixed(1))
-                );
-            }
-
-            if (metaInfo) {
-                if (metaInfo.quality) {
-                    metaEl.append(
-                        $('<span class="ua-local-quality-badge"></span>').text(metaInfo.quality)
-                    );
-                }
-                if (hasSubtitles(activeVoice)) {
-                    metaEl.append($('<span class="ua-local-quality-badge"></span>').text('SUB'));
-                }
-            }
-
-            sidebarEl.append(metaEl);
             sidebarEl.append(controlsEl);
         }
 
@@ -1955,19 +2013,20 @@
                 var continueLabel = '';
                 if (target && target.type === 'tv') {
                     if (target.mode === 'continue') {
-                        continueLabel = '▶ Продовжити · С' + target.sNum + 'Е' + target.eNum;
+                        continueLabel = 'Продовжити · С' + target.sNum + 'Е' + target.eNum +
+                            (target.details.timeRange ? ' (' + target.details.timeRange + ')' : '');
                     } else {
-                        continueLabel = '▶ Почати · С' + target.sNum + 'Е' + target.eNum;
+                        continueLabel = 'Почати · С' + target.sNum + 'Е' + target.eNum;
                     }
                 } else if (target && target.type === 'movie') {
-                    continueLabel = '▶ Продовжити' +
+                    continueLabel = 'Продовжити' +
                         (target.details.timeRange ? ' (' + target.details.timeRange + ')' : '');
                 } else {
-                    continueLabel = '▶ Дивитись';
+                    continueLabel = 'Дивитись';
                 }
-                var continueBtn = $('<div class="ua-local-side-btn ua-local-continue-btn selector"></div>').text(
-                    continueLabel
-                );
+                var continueBtn = $('<div class="ua-local-side-btn ua-local-continue-btn selector"></div>');
+                continueBtn.append(SVG_PLAY);
+                continueBtn.append($('<span class="ua-local-pill-label"></span>').text(continueLabel));
                 bindSelectorEvents(continueBtn, function () {
                     if (target && target.type === 'tv') {
                         selectedSeasonIdx = target.seasonIdx;
@@ -1986,7 +2045,7 @@
                 sourceBtn.append(
                     $('<span class="ua-local-pill-label"></span>').text('Джерело: ' + meta.source)
                 );
-                sourceBtn.append('<span>▾</span>');
+                sourceBtn.append(SVG_CHEVRON);
                 bindSelectorEvents(sourceBtn, openSourceDrawer, 'source', true);
                 controlsEl.append(sourceBtn);
 
@@ -1996,7 +2055,7 @@
                         'Озвучка: ' + formatVoiceButtonLabel(meta)
                     )
                 );
-                voiceBtn.append('<span>▾</span>');
+                voiceBtn.append(SVG_CHEVRON);
                 bindSelectorEvents(voiceBtn, openVoiceDrawer, 'voice', true);
                 controlsEl.append(voiceBtn);
             }
@@ -2117,7 +2176,7 @@
                 if (watched) row.addClass('is-watched');
                 if (!firstRowNode) firstRowNode = row[0];
 
-                var iconBox = $('<div class="ua-local-voice-icon">▶</div>');
+                var iconBox = $('<div class="ua-local-voice-icon"></div>').html(SVG_PLAY);
                 if (progress > 0) {
                     var movieFillCls = watched ? 'ua-local-progress-fill is-done' : 'ua-local-progress-fill';
                     iconBox.append(
@@ -2137,30 +2196,19 @@
                 if (meta.quality) {
                     sub.append($('<span class="ua-local-t-badge"></span>').text(meta.quality));
                 }
-                sub.append($('<span class="ua-local-t-badge is-uk"></span>').text('UKR'));
+                sub.append($('<span class="ua-local-t-badge"></span>').text('UKR'));
                 if (hasSubtitles(v)) {
-                    sub.append($('<span class="ua-local-t-badge is-hdr"></span>').text('SUB'));
+                    sub.append($('<span class="ua-local-t-badge"></span>').text('SUB'));
                 }
                 if (watched) {
                     sub.append($('<span class="ua-local-ep-time"></span>').text('✓ Переглянуто'));
-                } else if (details.timeRange) {
-                    var rem = formatRemainingLabel(details.time, details.duration);
-                    sub.append(
-                        $('<span class="ua-local-ep-time"></span>').text(
-                            rem ? (rem + ' · ' + details.timeRange) : details.timeRange
-                        )
-                    );
                 }
                 info.append(sub);
 
-                var right = $('<div class="ua-local-row-right"></div>');
+                row.append(iconBox, info);
                 if (watched) {
-                    right.append('<span class="ua-local-row-check">✓</span>');
-                } else {
-                    right.append('<span class="ua-local-row-play">▶</span>');
+                    row.append($('<div class="ua-local-row-right"></div>').append($('<span class="ua-local-row-check"></span>').html(SVG_CHECK)));
                 }
-
-                row.append(iconBox, info, right);
 
                 var rowFocusKey = 'mvoice:' + entry.index;
                 row.on('hover:long', function () {
@@ -2322,12 +2370,6 @@
                 var sub = $('<div class="ua-local-row-sub"></div>');
                 if (watched) {
                     sub.append($('<span class="ua-local-ep-time"></span>').text('Переглянуто'));
-                } else if (progress > 0) {
-                    var remLabel = formatRemainingLabel(details.time, details.duration);
-                    var progText = remLabel
-                        ? (remLabel + (details.timeRange ? ' · ' + details.timeRange : ''))
-                        : (details.timeRange || (progress + '%'));
-                    sub.append($('<span class="ua-local-ep-time"></span>').text(progText));
                 } else {
                     var subParts = [];
                     if (epRuntime) subParts.push(epRuntime + ' хв');
@@ -2336,14 +2378,10 @@
                 }
                 info.append(sub);
 
-                var right = $('<div class="ua-local-row-right"></div>');
+                row.append(thumb, info);
                 if (watched) {
-                    right.append('<span class="ua-local-row-check">✓</span>');
-                } else {
-                    right.append('<span class="ua-local-row-play">▶</span>');
+                    row.append($('<div class="ua-local-row-right"></div>').append($('<span class="ua-local-row-check"></span>').html(SVG_CHECK)));
                 }
-
-                row.append(thumb, info, right);
 
                 var epFocusKey = 'ep:' + epItemKey;
                 row.on('hover:long', function () {
@@ -2729,29 +2767,30 @@
 
         function renderHero() {
             sidebarEl.empty();
-            if (posterUrl) {
-                sidebarEl.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
-            } else {
-                sidebarEl.append('<div class="ua-local-poster-empty"></div>');
-            }
-            sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
 
-            var metaEl = $('<div class="ua-local-meta"></div>');
-            var metaParts = [];
-            if (movieYear) metaParts.push(movieYear);
-            metaParts.push('Торренти');
-            metaParts.forEach(function (part, idx) {
-                if (idx > 0) metaEl.append('<span class="ua-local-meta-dot">·</span>');
-                metaEl.append($('<span></span>').text(part));
-            });
-            if (movie.vote_average && Number(movie.vote_average) > 0) {
-                metaEl.append('<span class="ua-local-meta-dot">·</span>');
-                metaEl.append(
-                    $('<span class="ua-local-rating"></span>').text('★ ' + Number(movie.vote_average).toFixed(1))
-                );
+            var posterRow = $('<div class="ua-local-poster-row"></div>');
+            if (posterUrl) {
+                posterRow.append($('<img class="ua-local-poster" alt="">').attr('src', posterUrl));
+            } else {
+                posterRow.append('<div class="ua-local-poster-empty"></div>');
             }
-            metaEl.append($('<span class="ua-local-t-badge is-uk"></span>').text('UKR'));
-            sidebarEl.append(metaEl);
+
+            var facts = extractMovieFacts(movie, null, 0);
+            var factsCol = $('<div class="ua-local-poster-facts"></div>');
+            if (facts.rating) {
+                factsCol.append($('<div class="ua-local-rating"></div>').text('★ ' + facts.rating));
+            }
+            if (facts.yearCountry) {
+                factsCol.append($('<div class="ua-local-fact-line"></div>').text(facts.yearCountry));
+            }
+            factsCol.append($('<div class="ua-local-fact-line"></div>').text('Торренти'));
+            if (facts.genresText) {
+                factsCol.append($('<div class="ua-local-fact-genres"></div>').text(facts.genresText));
+            }
+            posterRow.append(factsCol);
+            sidebarEl.append(posterRow);
+
+            sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
 
             var actions = $('<div class="ua-local-side-actions"></div>');
             var refreshBtn = $('<div class="ua-local-side-btn selector">Оновити</div>');
