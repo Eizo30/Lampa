@@ -129,6 +129,8 @@
             '.ua-local-meta-dot { opacity: 0.5; }',
             '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.2em; font-size: 1.08em; font-weight: 700; color: #fbbf24; }',
             '.ua-local-overview { font-size: 0.88em; line-height: 1.38; color: inherit; opacity: 0.66; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0.85em; }',
+            '.ua-local-side-overview { font-size: 0.82em; line-height: 1.38; color: inherit; opacity: 0.68; flex-shrink: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-side-divider { height: 1px; background: rgba(255,255,255,0.12); margin: 0.15em 0; flex-shrink: 0; }',
 
             /* Sidebar action buttons — neutral translucent white */
             '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.15em; flex-shrink: 0; }',
@@ -1206,6 +1208,10 @@
             sidebarEl.append(posterRow);
 
             sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
+            if (movie.overview) {
+                sidebarEl.append($('<div class="ua-local-side-overview"></div>').text(movie.overview));
+            }
+            sidebarEl.append('<div class="ua-local-side-divider"></div>');
             sidebarEl.append(controlsEl);
         }
 
@@ -2146,10 +2152,6 @@
                 pillsEl.append(filtersRow);
             }
 
-            if (movie.overview) {
-                bodyEl.append($('<div class="ua-local-overview"></div>').text(movie.overview));
-            }
-
             var filteredEntries = [];
             allVoices.forEach(function (v, idx) {
                 var meta = parseVoiceMeta(v);
@@ -2157,10 +2159,6 @@
                     filteredEntries.push({ voice: v, index: idx, meta: meta });
                 }
             });
-
-            bodyEl.append(
-                $('<div class="ua-local-section-title"></div>').text('Озвучки (' + filteredEntries.length + ')')
-            );
 
             var list = $('<div class="ua-local-voice-list"></div>');
             var firstRowNode = null;
@@ -2793,6 +2791,10 @@
             sidebarEl.append(posterRow);
 
             sidebarEl.append($('<div class="ua-local-title"></div>').text(movieTitle));
+            if (movie.overview) {
+                sidebarEl.append($('<div class="ua-local-side-overview"></div>').text(movie.overview));
+            }
+            sidebarEl.append('<div class="ua-local-side-divider"></div>');
 
             var actions = $('<div class="ua-local-side-actions"></div>');
             var refreshBtn = $('<div class="ua-local-side-btn selector">Оновити</div>');
