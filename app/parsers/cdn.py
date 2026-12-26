@@ -108,8 +108,68 @@ def _resolve_tortuga_url(encoded: Optional[str], fbu_map: dict[str, str]) -> Opt
     return decoded
 
 
+_PLAYERJS_TRASH_RUN_RE = re.compile(r"//([A-Za-z0-9+]+={0,2})")
+_PLAYERJS_TRASH_CONTENT_RE = re.compile(r"^[a-z]{2,12}_[0-9a-f]{16,64}$", re.IGNORECASE)
+
+
+def decode_playerjs_hash2(raw: str) -> Optional[str]:
+    """Decode Playerjs `#2...` base64 playlist/URL with injected `//<trash>` markers."""
+    if not raw or not raw.startswith("#2"):
+        return None
+
+    s = raw[2:].replace("\\/", "/")
+
+    def _is_trash(chunk: str) -> bool:
+        try:
+            padded = chunk + "=" * (-len(chunk) % 4)
+            decoded = base64.b64decode(padded).decode("latin1")
+            return bool(_PLAYERJS_TRASH_CONTENT_RE.match(decoded))
+        except Exception:
+            return False
+
+    def _remove_one() -> bool:
+        nonlocal s
+        runs: list[tuple[int, str]] = []
+        pos = 0
+        while True:
+            match = _PLAYERJS_TRASH_RUN_RE.search(s, pos)
+            if not match:
+                break
+            runs.append((match.start(), match.group(1)))
+            pos = match.start() + 1
+
+        for at, run in runs:
+            if run.endswith("=") and _is_trash(run):
+                s = s[:at] + s[at + 2 + len(run):]
+                return True
+
+        for at, run in runs:
+            max_len = len(run) - (len(run) % 4)
+            for length in range(max_len, 7, -4):
+                if _is_trash(run[:length]):
+                    s = s[:at] + s[at + 2 + length:]
+                    return True
+
+        return False
+
+    for _ in range(200):
+        if not _remove_one():
+            break
+
+    try:
+        padded = s + "=" * (-len(s) % 4)
+        out = base64.b64decode(padded).decode("utf-8")
+    except Exception:
+        return None
+
+    stripped = out.lstrip()
+    if stripped.startswith(("[", "{", "http://", "https://")):
+        return out
+    return None
+
+
 def extract_playerjs_payload(html_text: str) -> Optional[Any]:
-    """Extract and decode Playerjs `file` field (direct URL string or JSON array)."""
+    """Extract and decode Playerjs `file` field (direct URL, `#2` base64, or JSON array)."""
     match = PLAYERJS_FILE_START_RE.search(html_text)
     if not match:
         return None
@@ -126,7 +186,19 @@ def extract_playerjs_payload(html_text: str) -> Optional[Any]:
             return None
 
     if token.startswith(("'", '"')):
-        return token.strip("'\"")
+        raw_str = token.strip("'\"")
+        if raw_str.startswith("#2"):
+            decoded = decode_playerjs_hash2(raw_str)
+            if decoded is None:
+                return None
+            stripped = decoded.lstrip()
+            if stripped.startswith(("[", "{")):
+                try:
+                    return json.loads(decoded)
+                except json.JSONDecodeError:
+                    return None
+            return decoded
+        return raw_str
 
     try:
         data, _ = json.JSONDecoder().raw_decode(html_text, start_idx)

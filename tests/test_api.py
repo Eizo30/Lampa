@@ -25,6 +25,7 @@ from app.main import (
 from app.models import Episode, MovieResponse, MovieVoice, ProgressPayload, Season, Subtitle, TvVoice
 from app.parsers.base import BaseParser
 from app.parsers.cdn import (
+    decode_playerjs_hash2,
     decode_tortuga,
     normalize_ashdi_url,
     parse_playerjs_movie_voices,
@@ -259,6 +260,38 @@ def test_eneyida_playerjs_tv_3level_and_movie() -> None:
     assert len(ashdi_voices) == 1
     assert ashdi_voices[0].name == "багатоголосий закадровий"
     assert [s.name for s in ashdi_voices[0].seasons] == ["Сезон 1", "Сезон 2"]
+
+
+def test_decode_playerjs_hash2_and_multivoice() -> None:
+    trash = base64.b64encode(b"klon_0123456789abcdef01234567").decode("ascii")
+    movie_json = json.dumps(
+        [{"title": "Postmodern", "file": "https://ashdi.vip/video/movie/index.m3u8"}],
+        ensure_ascii=False,
+    )
+    b64_movie = base64.b64encode(movie_json.encode("utf-8")).decode("ascii").replace("/", "\\/")
+    encoded_movie = "#2" + b64_movie[:16] + "//" + trash + b64_movie[16:]
+    assert decode_playerjs_hash2(encoded_movie) == movie_json
+    mv = parse_playerjs_movie_voices(f'new Playerjs({{id:"p", file:"{encoded_movie}"}})', "Ashdi")
+    assert len(mv) == 1
+    assert mv[0].name == "Postmodern"
+    assert mv[0].url == "https://ashdi.vip/video/movie/index.m3u8"
+
+    tv_json = json.dumps(
+        [{
+            "title": "DniproFilm",
+            "folder": [{
+                "title": "Сезон 1",
+                "folder": [{"title": "Серія 1", "file": "https://ashdi.vip/video/s01e01/index.m3u8"}],
+            }],
+        }],
+        ensure_ascii=False,
+    )
+    b64_tv = base64.b64encode(tv_json.encode("utf-8")).decode("ascii")
+    encoded_tv = "#2" + b64_tv[:20] + "//" + trash + b64_tv[20:]
+    tv = parse_playerjs_tv_voices(f'new Playerjs({{id:"p", file:"{encoded_tv}"}})', "Ashdi")
+    assert len(tv) == 1
+    assert tv[0].name == "DniproFilm"
+    assert tv[0].seasons[0].episodes[0].url == "https://ashdi.vip/video/s01e01/index.m3u8"
 
 
 def test_ashdi_and_tortuga_cdn_helpers() -> None:

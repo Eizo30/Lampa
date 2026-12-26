@@ -56,7 +56,7 @@ _search_response_adapter: TypeAdapter[SearchResponse] = TypeAdapter(SearchRespon
 _seasons_list_adapter: TypeAdapter[list[Season]] = TypeAdapter(list[Season])
 
 search_cache: PersistentTTLCache[SearchResponse] = PersistentTTLCache(
-    namespace="search",
+    namespace="search_v2",
     serializer=lambda value: _search_response_adapter.dump_json(value).decode("utf-8"),
     deserializer=lambda raw: _search_response_adapter.validate_json(raw),
     ttl_seconds=settings.cache_ttl_seconds,
