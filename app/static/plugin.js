@@ -110,9 +110,9 @@
         var style = document.createElement('style');
         style.id = 'ua-local-styles';
         style.textContent = [
-            /* 2-column split TV layout — transparent to inherit Lampa theme */
-            '.ua-local-split { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; background: transparent; color: inherit; box-sizing: border-box; }',
-            '.ua-local-sidebar { width: 31%; min-width: 17em; max-width: 25em; flex-shrink: 0; background: transparent; border-right: 1px solid rgba(255,255,255,0.08); padding: 1.1em 1.25em 1.4em; display: flex; flex-direction: column; gap: 0.72em; overflow: hidden; box-sizing: border-box; color: inherit; }',
+            /* 2-column split TV layout — neutral veil over Lampa theme */
+            '.ua-local-split { display: flex; flex-direction: row; width: 100%; height: 100%; overflow: hidden; background: rgba(0,0,0,0.38); color: inherit; box-sizing: border-box; }',
+            '.ua-local-sidebar { width: 31%; min-width: 17em; max-width: 25em; flex-shrink: 0; background: transparent; border-right: 1px solid rgba(255,255,255,0.12); padding: 1.1em 1.25em 1.4em; display: flex; flex-direction: column; gap: 0.72em; overflow: hidden; box-sizing: border-box; color: inherit; }',
             '.ua-local-main { flex: 1; min-width: 0; height: 100%; overflow: hidden; position: relative; background: transparent; color: inherit; box-sizing: border-box; }',
             '.ua-local-main > .scroll { height: 100%; }',
             '.ua-local-right-inner { padding: 1.1em 1.6em 3em; box-sizing: border-box; }',
@@ -122,19 +122,19 @@
             '.ua-local-poster { width: 6.8em; height: 10.1em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
             '.ua-local-poster-empty { width: 6.8em; height: 10.1em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }',
             '.ua-local-poster-facts { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.3em; padding-top: 0.1em; font-size: 0.84em; line-height: 1.3; color: inherit; }',
-            '.ua-local-fact-line { color: inherit; opacity: 0.72; }',
-            '.ua-local-fact-genres { color: inherit; opacity: 0.65; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-fact-line { color: inherit; opacity: 0.84; }',
+            '.ua-local-fact-genres { color: inherit; opacity: 0.80; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
             '.ua-local-title { font-size: 1.42em; font-weight: 700; line-height: 1.2; color: inherit; flex-shrink: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
             '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; font-size: 0.85em; color: inherit; opacity: 0.72; }',
             '.ua-local-meta-dot { opacity: 0.5; }',
             '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.2em; font-size: 1.08em; font-weight: 700; color: #fbbf24; }',
             '.ua-local-overview { font-size: 0.88em; line-height: 1.38; color: inherit; opacity: 0.66; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 0.85em; }',
-            '.ua-local-side-overview { font-size: 0.82em; line-height: 1.38; color: inherit; opacity: 0.68; flex-shrink: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-side-overview { font-size: 0.82em; line-height: 1.38; color: inherit; opacity: 0.82; flex-shrink: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }',
             '.ua-local-side-divider { height: 1px; background: rgba(255,255,255,0.12); margin: 0.15em 0; flex-shrink: 0; }',
 
             /* Sidebar action buttons — neutral translucent white */
             '.ua-local-side-actions { display: flex; flex-direction: column; gap: 0.5em; margin-top: 0.15em; flex-shrink: 0; }',
-            '.ua-local-side-btn, .ua-local-pill-btn { display: flex; align-items: center; gap: 0.55em; width: 100%; padding: 0.6em 0.95em; border-radius: 0.6em; background: rgba(255,255,255,0.10); color: inherit; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; text-align: left; }',
+            '.ua-local-side-btn, .ua-local-pill-btn { display: flex; align-items: center; gap: 0.55em; width: 100%; padding: 0.6em 0.95em; border-radius: 0.6em; background: rgba(255,255,255,0.11); color: inherit; font-size: 0.9em; font-weight: 600; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; text-align: left; }',
             '.ua-local-pill-btn { display: inline-flex; width: auto; }',
             '.ua-local-side-btn svg, .ua-local-pill-btn svg { width: 1em; height: 1em; min-width: 1em; max-width: 1em; flex-shrink: 0; display: block; }',
             '.ua-local-side-btn.focus, .ua-local-pill-btn.focus { background: #fff; color: #000; border-color: #fff; }',
@@ -147,18 +147,18 @@
 
             /* Seasons & filter pills row */
             '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.5em; margin-bottom: 0.95em; }',
-            '.ua-local-season-btn { padding: 0.4em 0.9em; border-radius: 0.58em; background: rgba(255,255,255,0.08); color: inherit; font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
+            '.ua-local-season-btn { padding: 0.4em 0.9em; border-radius: 0.58em; background: rgba(255,255,255,0.09); color: inherit; font-size: 0.88em; font-weight: 600; cursor: pointer; border: 2px solid transparent; }',
             '.ua-local-season-count { opacity: 0.68; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
-            '.ua-local-season-btn.is-active { background: rgba(255,255,255,0.20); border-color: rgba(255,255,255,0.45); color: inherit; }',
+            '.ua-local-season-btn.is-active { background: rgba(255,255,255,0.22); border-color: rgba(255,255,255,0.52); color: inherit; }',
             '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.20); border-color: rgba(16, 185, 129, 0.68); color: inherit; }',
             '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.34); border-color: rgba(255,255,255,0.65); color: inherit; }',
             '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #000; }',
             '.ua-local-season-btn.focus .ua-local-season-count { opacity: 0.78; }',
-            '.ua-local-section-title { font-size: 0.9em; font-weight: 700; color: inherit; opacity: 0.72; margin-bottom: 0.6em; }',
+            '.ua-local-section-title { font-size: 0.9em; font-weight: 700; color: inherit; opacity: 0.84; margin-bottom: 0.6em; }',
 
             /* Episode & Voice row lists — neutral translucent white */
             '.ua-local-ep-list, .ua-local-voice-list { display: flex; flex-direction: column; gap: 0.6em; }',
-            '.ua-local-ep-row, .ua-local-voice-row { display: flex; align-items: center; gap: 0.95em; padding: 0.58em 0.8em; background: rgba(255,255,255,0.07); border: 2px solid transparent; border-radius: 0.72em; cursor: pointer; box-sizing: border-box; color: inherit; contain: layout style paint; }',
+            '.ua-local-ep-row, .ua-local-voice-row { display: flex; align-items: center; gap: 0.95em; padding: 0.58em 0.8em; background: rgba(255,255,255,0.09); border: 2px solid transparent; border-radius: 0.72em; cursor: pointer; box-sizing: border-box; color: inherit; contain: layout style paint; }',
             '.ua-local-ep-row.focus, .ua-local-voice-row.focus { background: #fff; border-color: #fff; color: #000; }',
             '.ua-local-ep-row.is-watched .ua-local-row-thumb { opacity: 0.52; }',
             '.ua-local-ep-row.is-watched.focus .ua-local-row-thumb { opacity: 1; }',
@@ -178,11 +178,11 @@
             '.ua-local-progress-fill.is-done { background: #10b981; }',
 
             /* Row text & icons */
-            '.ua-local-voice-icon { position: relative; width: 3.4em; height: 2.9em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.10); color: inherit; display: flex; align-items: center; justify-content: center; overflow: hidden; }',
+            '.ua-local-voice-icon { position: relative; width: 3.4em; height: 2.9em; border-radius: 0.5em; flex-shrink: 0; background: rgba(255,255,255,0.12); color: inherit; display: flex; align-items: center; justify-content: center; overflow: hidden; }',
             '.ua-local-voice-icon svg { width: 1.15em; height: 1.15em; min-width: 1.15em; max-width: 1.15em; display: block; }',
             '.ua-local-row-info { flex: 1; min-width: 0; }',
             '.ua-local-row-title { font-size: 1.02em; font-weight: 700; line-height: 1.25; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-            '.ua-local-row-sub { margin-top: 0.25em; font-size: 0.84em; color: inherit; opacity: 0.68; display: flex; flex-wrap: wrap; align-items: center; gap: 0.42em; }',
+            '.ua-local-row-sub { margin-top: 0.25em; font-size: 0.84em; color: inherit; opacity: 0.84; display: flex; flex-wrap: wrap; align-items: center; gap: 0.42em; }',
             '.ua-local-ep-time { font-weight: 600; color: inherit; opacity: 0.82; }',
             '.ua-local-row-right { flex-shrink: 0; padding-right: 0.25em; display: flex; align-items: center; justify-content: center; }',
             '.ua-local-row-check { display: inline-flex; color: #10b981; }',
@@ -192,19 +192,19 @@
             '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.20); border-color: rgba(16, 185, 129, 0.68); color: inherit; }',
             '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #000; }',
             '.ua-local-torrent-list { display: flex; flex-direction: column; gap: 0.6em; }',
-            '.ua-local-torrent-card { cursor: pointer; padding: 0.82em 1em; background: rgba(255,255,255,0.07); border: 2px solid transparent; border-radius: 0.7em; box-sizing: border-box; color: inherit; contain: layout style paint; }',
+            '.ua-local-torrent-card { cursor: pointer; padding: 0.82em 1em; background: rgba(255,255,255,0.09); border: 2px solid transparent; border-radius: 0.7em; box-sizing: border-box; color: inherit; contain: layout style paint; }',
             '.ua-local-torrent-card.focus { border-color: #fff; background: #fff; color: #000; }',
             '.ua-local-torrent-card.focus .ua-local-t-badge { background: rgba(0,0,0,0.08); border-color: rgba(0,0,0,0.18); color: inherit; }',
             '.ua-local-torrent-card.focus .ua-local-t-seeds { color: #059669; }',
             '.ua-local-torrent-card.focus .ua-local-t-seeds.is-low { color: inherit; opacity: 0.55; }',
             '.ua-local-torrent-title { font-size: 0.96em; font-weight: 700; line-height: 1.3; margin-bottom: 0.4em; color: inherit; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
-            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; font-size: 0.84em; color: inherit; opacity: 0.72; }',
-            '.ua-local-t-badge { display: inline-block; padding: 0.08em 0.45em; border-radius: 0.3em; font-size: 0.84em; font-weight: 600; border: 1px solid rgba(255,255,255,0.18); color: inherit; background: rgba(255,255,255,0.10); }',
+            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; font-size: 0.84em; color: inherit; opacity: 0.84; }',
+            '.ua-local-t-badge { display: inline-block; padding: 0.08em 0.45em; border-radius: 0.3em; font-size: 0.84em; font-weight: 600; border: 1px solid rgba(255,255,255,0.28); color: inherit; background: rgba(0,0,0,0.34); }',
             '.ua-local-t-seeds { color: #34d399; font-weight: 700; }',
             '.ua-local-t-seeds.is-low { color: inherit; opacity: 0.5; font-weight: 600; }',
 
             /* Status / Empty / Error */
-            '.ua-local-status { padding: 1.6em 0; font-size: 1.08em; color: inherit; opacity: 0.72; }'
+            '.ua-local-status { padding: 1.6em 0; font-size: 1.08em; color: inherit; opacity: 0.84; }'
         ].join('\n');
 
         document.head.appendChild(style);

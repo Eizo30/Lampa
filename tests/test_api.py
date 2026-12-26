@@ -845,6 +845,8 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "#141a24" not in plugin_resp.text
     assert "#1e2633" not in plugin_resp.text
     assert "background: transparent" in plugin_resp.text
+    assert "rgba(0,0,0,0.38)" in plugin_resp.text
+    assert "rgba(0,0,0,0.34)" in plugin_resp.text
     assert "ua-local-poster-row" in plugin_resp.text
     assert "ua-local-poster-facts" in plugin_resp.text
     assert "extractMovieFacts" in plugin_resp.text
