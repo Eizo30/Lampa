@@ -170,7 +170,7 @@ class UafilmsParser(BaseParser):
                 studio_name = ", ".join(str(t) for t in audio_tracks[:3])
 
             parts = [provider_name]
-            if studio_name:
+            if studio_name and studio_name.lower() != provider_name.lower():
                 parts.append(studio_name)
             label = " · ".join(parts)
             if quality:

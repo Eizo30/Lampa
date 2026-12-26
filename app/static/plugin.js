@@ -12,6 +12,7 @@
     var STORAGE_LAST_KEY = 'ua_local_last_v1';
     var STORAGE_PROFILE_KEY = 'ua_local_profile_v1';
     var STORAGE_SYNCED_TS_KEY = 'ua_local_history_synced_v1';
+    var STORAGE_HISTORY_CACHE_KEY = 'ua_local_history_cache_v1';
     var prefetchedUrls = {};
     var profilesCache = [];
     var activePlayback = null;
@@ -192,6 +193,57 @@
         }
     }
 
+    function getCachedHistoryItems(profileId) {
+        try {
+            var map = Lampa.Storage.get(STORAGE_HISTORY_CACHE_KEY, {});
+            if (map && typeof map === 'object' && Array.isArray(map[profileId])) {
+                return map[profileId];
+            }
+        } catch (err) {}
+        return [];
+    }
+
+    function saveCachedHistoryItems(profileId, items) {
+        if (!profileId || !Array.isArray(items)) return;
+        try {
+            var map = Lampa.Storage.get(STORAGE_HISTORY_CACHE_KEY, {});
+            if (!map || typeof map !== 'object') map = {};
+            map[profileId] = items.slice(0, 30);
+            Lampa.Storage.set(STORAGE_HISTORY_CACHE_KEY, map);
+        } catch (err) {}
+    }
+
+    function filterContinueItems(items) {
+        if (!Array.isArray(items)) return [];
+        return items.filter(function (it) {
+            return !(it && it.media_type === 'movie' && Number(it.percent || 0) >= 85);
+        });
+    }
+
+    function fetchProfileHistory(profileId, onDone) {
+        if (!profileId) {
+            if (onDone) onDone([]);
+            return;
+        }
+        var url = API_URL + '/history/' + encodeURIComponent(profileId) + '?limit=50';
+        var finish = function (data) {
+            var items = (data && Array.isArray(data.items)) ? data.items.slice() : [];
+            if (items.length || (data && Array.isArray(data.items))) {
+                serverHistoryItems = items;
+                saveCachedHistoryItems(profileId, items);
+            }
+            if (onDone) onDone(items);
+        };
+        if (typeof window.fetch === 'function') {
+            window.fetch(url)
+                .then(function (r) { return r.json(); })
+                .then(finish)
+                .catch(function () { if (onDone) onDone([]); });
+        } else {
+            new Lampa.Reguest().silent(url, finish, function () { if (onDone) onDone([]); });
+        }
+    }
+
     function buildLampaCardFromHistoryItem(item) {
         var cardObj = item.movie_card && Object.keys(item.movie_card).length
             ? Object.assign({}, item.movie_card)
@@ -225,14 +277,24 @@
                 title: PLUGIN_TITLE + ' · Продовжити',
                 screen: ['main'],
                 call: function () {
-                    var list = serverHistoryItems.filter(function (it) {
-                        return !(it.media_type === 'movie' && Number(it.percent || 0) >= 85);
-                    });
-                    if (!list.length) return;
-                    return function (call) {
-                        call({
-                            results: list.slice(0, 20).map(buildLampaCardFromHistoryItem),
-                            title: PLUGIN_TITLE + ' · Продовжити'
+                    return function (done) {
+                        var pid = getActiveProfileId();
+                        var cached = serverHistoryItems.length ? serverHistoryItems : getCachedHistoryItems(pid);
+                        var cachedFiltered = filterContinueItems(cached);
+                        if (cachedFiltered.length) {
+                            done({
+                                results: cachedFiltered.slice(0, 20).map(buildLampaCardFromHistoryItem),
+                                title: PLUGIN_TITLE + ' · Продовжити'
+                            });
+                            syncNativeLampaHistory(pid, false);
+                            return;
+                        }
+                        fetchProfileHistory(pid, function (items) {
+                            var fresh = filterContinueItems(items);
+                            done({
+                                results: fresh.slice(0, 20).map(buildLampaCardFromHistoryItem),
+                                title: PLUGIN_TITLE + ' · Продовжити'
+                            });
                         });
                     };
                 }
@@ -253,6 +315,7 @@
         var handle = function (data) {
             if (!data || !Array.isArray(data.items)) return;
             serverHistoryItems = data.items.slice();
+            saveCachedHistoryItems(profileId, serverHistoryItems);
 
             var syncedMap = Lampa.Storage.get(STORAGE_SYNCED_TS_KEY, {});
             if (!syncedMap || typeof syncedMap !== 'object') syncedMap = {};
@@ -2198,12 +2261,9 @@
                     var head = e.link && e.link.items && e.link.items[0];
                     if (head) head.last = directBtn[0];
                 });
-                var playBtn = newButtons.find('.button--play').first();
-                if (playBtn.length) {
-                    playBtn.after(directBtn);
-                } else {
-                    newButtons.prepend(directBtn);
-                }
+                newButtons.prepend(directBtn);
+                var cardHead = e.link && e.link.items && e.link.items[0];
+                if (cardHead) cardHead.last = directBtn[0];
             } else {
                 var legacyBtn = createCardButton('');
                 var torrentBtn = render.find('.view--torrent');

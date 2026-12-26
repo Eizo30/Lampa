@@ -349,6 +349,27 @@ def test_uaflix_extract_player_tabs() -> None:
     assert meta_tabs == [("ZetVideo / Озвучка", "https://zetvideo.net/vod/45234")]
 
 
+def test_uafilms_dedup_provider_studio_label() -> None:
+    payload = {
+        "sources": [
+            {
+                "url": "https://films.aartzz.pp.ua/ashdi.m3u8",
+                "quality": "Auto",
+                "studio": {"name": "Ashdi"},
+                "provider": {"id": "ashdi", "name": "Ashdi"},
+            },
+            {
+                "url": "https://films.aartzz.pp.ua/post.m3u8",
+                "quality": "Auto",
+                "studio": {"name": "Postmodern"},
+                "provider": {"id": "ashdi", "name": "Ashdi"},
+            },
+        ]
+    }
+    voices = UafilmsParser._map_sources_to_voices(payload)
+    assert [v.name for v in voices] == ["Ashdi (Auto)", "Ashdi · Postmodern (Auto)"]
+
+
 def test_uafilms_map_sources_to_voices() -> None:
     payload = {
         "sources": [
@@ -800,7 +821,6 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "ua-local-rating" in plugin_resp.text
     assert "ua-local-season-count" in plugin_resp.text
     assert "findResumeTarget" in plugin_resp.text
-    assert ".button--play" in plugin_resp.text
     assert "view--ua-local-direct" in plugin_resp.text
     assert ".buttons--container" in plugin_resp.text
     assert "mask-image" in plugin_resp.text
@@ -809,6 +829,9 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "ua-local-voice-btn" in plugin_resp.text
     assert "findMatchingSeasonIndex" in plugin_resp.text
     assert "registerContinueRow" in plugin_resp.text
+    assert "ua_local_history_cache_v1" in plugin_resp.text
+    assert "fetchProfileHistory" in plugin_resp.text
+    assert "newButtons.prepend(directBtn)" in plugin_resp.text
     assert "Lampa.ContentRows" in plugin_resp.text
     assert "normalizeVoiceLabel" in plugin_resp.text
     assert "UAFilm" in plugin_resp.text
