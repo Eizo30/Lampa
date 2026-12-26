@@ -27,9 +27,12 @@ from app.models import (
     ProgressPayload,
     SearchResponse,
     Season,
+    TorrentItem,
+    TorrentSearchResponse,
     TvResponse,
     TvVoice,
 )
+from app.torrents import query_jacred, search_torrents
 from app.parsers import (
     BaseParser,
     EneyidaParser,
@@ -76,6 +79,14 @@ tv_meta_cache: PersistentTTLCache[list[Season]] = PersistentTTLCache(
     serializer=lambda value: _seasons_list_adapter.dump_json(value).decode("utf-8"),
     deserializer=lambda raw: _seasons_list_adapter.validate_json(raw),
     ttl_seconds=settings.meta_cache_ttl_seconds,
+    max_items=settings.cache_max_items,
+    db_path=settings.cache_db_path,
+)
+torrent_cache: PersistentTTLCache[TorrentSearchResponse] = PersistentTTLCache(
+    namespace="torrents_v1",
+    serializer=lambda value: value.model_dump_json(),
+    deserializer=lambda raw: TorrentSearchResponse.model_validate_json(raw),
+    ttl_seconds=settings.torrent_cache_ttl_seconds,
     max_items=settings.cache_max_items,
     db_path=settings.cache_db_path,
 )
@@ -169,6 +180,11 @@ async def get_plugin_js(
         raise HTTPException(status_code=404, detail="plugin.js not found")
 
     api_url = _resolve_base_url(request)
+    parsed_api = urlsplit(api_url)
+    derived_torrserver = (
+        f"http://{parsed_api.hostname}:8090" if parsed_api.hostname else ""
+    )
+    torrserver_url = (cfg.torrserver_url or "").strip().rstrip("/") or derived_torrserver
     default_profile = slugify_profile_id(profile) if profile and profile.strip() else ""
     js_template = PLUGIN_JS_PATH.read_text(encoding="utf-8")
     js_rendered = (
@@ -176,6 +192,7 @@ async def get_plugin_js(
         .replace("__API_URL__", api_url)
         .replace("__PLUGIN_TITLE__", cfg.plugin_title.replace("'", "\\'"))
         .replace("__DEFAULT_PROFILE__", default_profile.replace("'", "\\'"))
+        .replace("__TORRSERVER_URL__", torrserver_url.replace("'", "\\'"))
     )
 
     return Response(
@@ -621,3 +638,72 @@ async def save_watch_progress(
     """Persist playback progress and last selected voice/season for a profile."""
     await history_store.upsert_progress(profile_id, payload)
     return {"status": "ok"}
+
+
+@app.get("/torrents", response_model=TorrentSearchResponse)
+async def get_torrents(
+    title: str = Query(..., min_length=1, description="Movie or TV show title"),
+    original_title: Optional[str] = Query(default=None, description="Original title (optional)"),
+    year: Optional[str] = Query(default=None, description="Release year (optional)"),
+    type: Literal["movie", "tv"] = Query(default="movie", description="Media type: movie or tv"),
+    uk_only: bool = Query(default=True, description="Filter to Ukrainian releases only"),
+    cfg: Settings = Depends(get_settings),
+) -> TorrentSearchResponse:
+    """Search Ukrainian torrent releases via JacRed with persistent TTL caching."""
+    clean_title = title.strip()
+    clean_orig = (original_title or "").strip()
+    clean_year = (year or "").strip() or None
+    cache_key = f"{type}:{clean_title.lower()}:{clean_orig.lower()}:{clean_year or ''}:{int(uk_only)}"
+
+    cached = await torrent_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    items, _, total_found = await search_torrents(
+        client=_shared_curl_session,
+        jacred_url=cfg.jacred_url,
+        title=clean_title,
+        original_title=clean_orig,
+        year=clean_year,
+        media_type=type,
+        uk_only=uk_only,
+    )
+    response = TorrentSearchResponse(
+        items=items,
+        total_found=total_found,
+        ukrainian_only=uk_only,
+    )
+    if items:
+        await torrent_cache.set(cache_key, response)
+    return response
+
+
+@app.get("/api/v2.0/indexers/all/results")
+@app.get("/api/v2.0/indexers/status:healthy/results")
+async def jackett_results(
+    request: Request,
+    Query: str = "",
+    title: str = "",
+    title_original: str = "",
+    year: Optional[str] = None,
+    is_serial: Optional[str] = None,
+    apikey: str = "",
+    cfg: Settings = Depends(get_settings),
+) -> dict[str, list[dict]]:
+    """Jackett-compatible endpoint for Lampa's native Torrents parser (Ukrainian releases prioritized)."""
+    categories = request.query_params.getlist("Category[]")
+    clean_year = (year or "").strip() or None
+    media_type = "tv" if is_serial == "2" else ("movie" if is_serial == "1" else None)
+
+    _, raw_results, _ = await search_torrents(
+        client=_shared_curl_session,
+        jacred_url=cfg.jacred_url,
+        title=title.strip(),
+        original_title=title_original.strip(),
+        query=Query.strip(),
+        year=clean_year,
+        media_type=media_type,
+        categories=categories or None,
+        uk_only=False,
+    )
+    return {"Results": raw_results}

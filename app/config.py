@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     cache_db_path: str = "data/cache.db"
     history_db_path: str = "data/history.db"
 
+    # Torrents / JacRed / TorrServer
+    jacred_url: str = "https://jac.red"
+    torrserver_url: str = ""
+    torrent_cache_ttl_seconds: int = 1800
+
     # Configurable parser domains (easy to update when mirrors change)
     uakino_domain: str = Field(
         default="https://uakino.com.ua",

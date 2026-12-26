@@ -8,6 +8,7 @@
     var API_URL = '__API_URL__';
     var PLUGIN_TITLE = '__PLUGIN_TITLE__';
     var DEFAULT_PROFILE = '__DEFAULT_PROFILE__';
+    var DEFAULT_TORRSERVER_URL = '__TORRSERVER_URL__';
     var STORAGE_WATCHED_KEY = 'ua_local_watched_v1';
     var STORAGE_LAST_KEY = 'ua_local_last_v1';
     var STORAGE_PROFILE_KEY = 'ua_local_profile_v1';
@@ -94,11 +95,36 @@
             '.ua-local-ep-watched { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(16, 185, 129, 0.94); color: #fff; font-size: 0.78em; font-weight: 700; letter-spacing: 0.02em; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.55); }',
             '.ua-local-ep-inprogress { position: absolute; top: 0.45em; right: 0.45em; padding: 0.2em 0.55em; border-radius: 0.4em; background: rgba(229, 160, 13, 0.92); color: #111; font-size: 0.78em; font-weight: 800; z-index: 2; box-shadow: 0 2px 10px rgba(0,0,0,0.45); }',
 
+            /* Torrents view */
+            '.ua-local-torrents-btn.is-active { background: rgba(16, 185, 129, 0.28); border-color: #10b981; color: #6ee7b7; }',
+            '.ua-local-torrents-btn.focus { background: #fff; border-color: #fff; color: #111; }',
+            '.ua-local-torrent-list { display: flex; flex-direction: column; gap: 0.65em; }',
+            '.ua-local-torrent-card { cursor: pointer; padding: 0.85em 1.05em; background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.09); border-radius: 0.7em; transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.15s; box-sizing: border-box; }',
+            '.ua-local-torrent-card.focus { border-color: #fff; background: rgba(255,255,255,0.12); box-shadow: 0 0 0 2px rgba(255,255,255,0.2), 0 8px 20px rgba(0,0,0,0.45); transform: scale(1.01); }',
+            '.ua-local-torrent-title { font-size: 0.98em; font-weight: 700; line-height: 1.3; margin-bottom: 0.42em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }',
+            '.ua-local-torrent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.48em; font-size: 0.84em; color: rgba(255,255,255,0.74); }',
+            '.ua-local-t-badge { display: inline-block; padding: 0.1em 0.48em; border-radius: 0.32em; font-size: 0.86em; font-weight: 700; border: 1px solid rgba(255,255,255,0.3); color: #fff; background: rgba(255,255,255,0.08); }',
+            '.ua-local-t-badge.is-uk { border-color: rgba(56,189,248,0.7); color: #7dd3fc; background: rgba(14,165,233,0.18); }',
+            '.ua-local-t-badge.is-hdr { border-color: rgba(245,158,11,0.7); color: #fcd34d; background: rgba(245,158,11,0.16); }',
+            '.ua-local-t-seeds { color: #34d399; font-weight: 700; }',
+
             /* Status / Empty / Error */
             '.ua-local-status { padding: 2em 0; font-size: 1.15em; color: rgba(255,255,255,0.78); }'
         ].join('\n');
 
         document.head.appendChild(style);
+    }
+
+    function ensureTorrserverUrl() {
+        try {
+            if (
+                DEFAULT_TORRSERVER_URL &&
+                DEFAULT_TORRSERVER_URL !== '__TORRSERVER_URL__' &&
+                !String(Lampa.Storage.get('torrserver_url', '') || '').trim()
+            ) {
+                Lampa.Storage.set('torrserver_url', DEFAULT_TORRSERVER_URL);
+            }
+        } catch (err) {}
     }
 
     function getActiveProfileId() {
@@ -843,6 +869,9 @@
         var remoteHistory = null;
         var selectedVoiceIdx = 0;
         var selectedSeasonIdx = 0;
+        var viewMode = 'online';
+        var torrentsData = null;
+        var torrentsLoading = false;
 
         var movie = object.movie || {};
         var mediaType = resolveMediaType(movie);
@@ -1079,6 +1108,7 @@
                             saveLastState(movie, newVoice.name, newVoice.seasons[selectedSeasonIdx].name);
                         }
                     }
+                    viewMode = 'online';
                     lastFocusKey = 'source';
                     lastFocused = null;
                     renderContent();
@@ -1129,6 +1159,7 @@
                     if (currentData.type === 'tv' && newVoice && newVoice.seasons && newVoice.seasons[selectedSeasonIdx]) {
                         saveLastState(movie, newVoice.name, newVoice.seasons[selectedSeasonIdx].name);
                     }
+                    viewMode = 'online';
                     lastFocusKey = 'voice';
                     lastFocused = null;
                     renderContent();
@@ -1758,24 +1789,41 @@
         function renderControls(activeVoice) {
             controlsEl.empty();
             var leftWrap = $('<div class="ua-local-controls-left"></div>');
-            var meta = parseVoiceMeta(activeVoice);
-            var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
-                'Джерело: ' + meta.source + ' ▾'
-            );
-            bindSelectorEvents(sourceBtn, openSourceDrawer, 'source');
-            leftWrap.append(sourceBtn);
+            if (activeVoice) {
+                var meta = parseVoiceMeta(activeVoice);
+                var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
+                    'Джерело: ' + meta.source + ' ▾'
+                );
+                bindSelectorEvents(sourceBtn, openSourceDrawer, 'source');
+                leftWrap.append(sourceBtn);
 
-            var voiceBtn = $('<div class="ua-local-pill-btn ua-local-voice-btn selector"></div>');
-            voiceBtn.append(
-                $('<span class="ua-local-pill-label"></span>').text(
-                    'Озвучка: ' + formatVoiceButtonLabel(meta)
-                )
-            );
-            voiceBtn.append('<span>▾</span>');
-            bindSelectorEvents(voiceBtn, openVoiceDrawer, 'voice');
-            leftWrap.append(voiceBtn);
+                var voiceBtn = $('<div class="ua-local-pill-btn ua-local-voice-btn selector"></div>');
+                voiceBtn.append(
+                    $('<span class="ua-local-pill-label"></span>').text(
+                        'Озвучка: ' + formatVoiceButtonLabel(meta)
+                    )
+                );
+                voiceBtn.append('<span>▾</span>');
+                bindSelectorEvents(voiceBtn, openVoiceDrawer, 'voice');
+                leftWrap.append(voiceBtn);
+            }
 
-            var target = findResumeTarget(activeVoice);
+            var torrentsCount = (torrentsData && Array.isArray(torrentsData.items)) ? torrentsData.items.length : null;
+            var torrentsLabel = 'Торренти' + (torrentsCount !== null && torrentsCount > 0 ? ' (' + torrentsCount + ')' : '');
+            var torrentsBtn = $('<div class="ua-local-pill-btn ua-local-torrents-btn selector"></div>').text(torrentsLabel);
+            if (viewMode === 'torrents') torrentsBtn.addClass('is-active');
+            bindSelectorEvents(torrentsBtn, function () {
+                viewMode = viewMode === 'torrents' ? 'online' : 'torrents';
+                lastFocusKey = 'torrents';
+                lastFocused = null;
+                if (viewMode === 'torrents' && !torrentsData && !torrentsLoading) {
+                    loadTorrentsData();
+                }
+                renderContent();
+            }, 'torrents');
+            leftWrap.append(torrentsBtn);
+
+            var target = viewMode === 'online' && activeVoice ? findResumeTarget(activeVoice) : null;
             if (target) {
                 var continueLabel = '';
                 if (target.type === 'tv') {
@@ -2081,12 +2129,129 @@
             bodyEl.append(grid);
         }
 
+        function buildTorrentsUrl() {
+            return (
+                API_URL +
+                '/torrents?title=' + encodeURIComponent(movieTitle) +
+                '&type=' + encodeURIComponent(mediaType) +
+                (originalTitle ? '&original_title=' + encodeURIComponent(originalTitle) : '') +
+                (movieYear ? '&year=' + encodeURIComponent(movieYear) : '') +
+                '&uk_only=true'
+            );
+        }
+
+        function loadTorrentsData() {
+            if (torrentsLoading) return;
+            torrentsLoading = true;
+            var url = buildTorrentsUrl();
+            var finish = function (data) {
+                torrentsLoading = false;
+                if (data && Array.isArray(data.items)) {
+                    torrentsData = data;
+                } else {
+                    torrentsData = { items: [], total_found: 0, ukrainian_only: true };
+                }
+                if (currentData || viewMode === 'torrents') {
+                    renderContent();
+                }
+            };
+            if (typeof window.fetch === 'function') {
+                window.fetch(url)
+                    .then(function (r) { return r.json(); })
+                    .then(finish)
+                    .catch(function () { finish(null); });
+            } else {
+                new Lampa.Reguest().silent(url, finish, function () { finish(null); });
+            }
+        }
+
+        function renderTorrentsView() {
+            if (torrentsLoading && (!torrentsData || !torrentsData.items || !torrentsData.items.length)) {
+                bodyEl.append('<div class="ua-local-status">Пошук українських торрентів...</div>');
+                return;
+            }
+            var items = (torrentsData && Array.isArray(torrentsData.items)) ? torrentsData.items : [];
+            if (!items.length) {
+                bodyEl.append('<div class="ua-local-status">Українські торренти не знайдено.</div>');
+                var retryTBtn = $('<div class="ua-local-pill-btn selector">Повторити пошук торрентів</div>');
+                bindSelectorEvents(retryTBtn, function () {
+                    torrentsData = null;
+                    loadTorrentsData();
+                    renderContent();
+                }, 'retry-torrents');
+                bodyEl.append(retryTBtn);
+                return;
+            }
+
+            bodyEl.append(
+                $('<div class="ua-local-section-title"></div>').text('Українські торренти (' + items.length + ')')
+            );
+
+            var list = $('<div class="ua-local-torrent-list"></div>');
+            items.forEach(function (item, idx) {
+                var card = $('<div class="ua-local-torrent-card selector"></div>');
+                card.append($('<div class="ua-local-torrent-title"></div>').text(item.title));
+
+                var metaRow = $('<div class="ua-local-torrent-meta"></div>');
+                if (item.quality) {
+                    metaRow.append($('<span class="ua-local-t-badge"></span>').text(item.quality));
+                }
+                if (item.hdr) {
+                    metaRow.append($('<span class="ua-local-t-badge is-hdr"></span>').text(item.hdr));
+                }
+                if (item.ukrainian) {
+                    metaRow.append($('<span class="ua-local-t-badge is-uk"></span>').text('UKR'));
+                }
+                if (item.size_text) {
+                    metaRow.append($('<span></span>').text(item.size_text));
+                }
+                metaRow.append($('<span class="ua-local-t-seeds"></span>').text('▲ ' + (item.seeders || 0)));
+                if (item.tracker) {
+                    metaRow.append($('<span></span>').text(item.tracker));
+                }
+                if (item.voices && item.voices.length) {
+                    metaRow.append($('<span></span>').text('· ' + item.voices.join(', ')));
+                }
+                card.append(metaRow);
+
+                bindSelectorEvents(card, function () {
+                    ensureTorrserverUrl();
+                    if (!Lampa.Torrent || typeof Lampa.Torrent.start !== 'function') {
+                        Lampa.Noty.show('Модуль торрентів Lampa недоступний');
+                        return;
+                    }
+                    Lampa.Torrent.start(
+                        {
+                            Title: item.title,
+                            MagnetUri: item.magnet,
+                            Size: item.size || 0,
+                            Seeders: item.seeders || 0,
+                            Peers: item.peers || 0,
+                            Tracker: item.tracker || '',
+                            PublishDate: item.publish_date || '',
+                            ffprobe: item.ffprobe || []
+                        },
+                        movie
+                    );
+                }, 'torrent:' + idx);
+
+                list.append(card);
+            });
+
+            bodyEl.append(list);
+        }
+
         function renderContent() {
             renderHero();
             controlsEl.empty();
             bodyEl.empty();
 
-            if (!currentData || !currentData.voices || !currentData.voices.length) {
+            var hasVoices = Boolean(currentData && currentData.voices && currentData.voices.length);
+            var activeVoice = hasVoices ? (currentData.voices[selectedVoiceIdx] || currentData.voices[0]) : null;
+            var hasTorrents = Boolean(torrentsData && torrentsData.items && torrentsData.items.length);
+
+            if (!hasVoices && !hasTorrents && viewMode !== 'torrents') {
+                renderControls(null);
                 var emptyEl = $('<div class="ua-local-status">На жаль, українські джерела не знайдено.</div>');
                 var retryBtn = $('<div class="ua-local-pill-btn selector">Спробувати ще раз</div>');
                 bindSelectorEvents(retryBtn, loadData, 'retry');
@@ -2095,12 +2260,17 @@
                 return;
             }
 
-            var activeVoice = currentData.voices[selectedVoiceIdx] || currentData.voices[0];
+            if (!hasVoices && hasTorrents && viewMode !== 'torrents') {
+                viewMode = 'torrents';
+            }
+
             renderControls(activeVoice);
 
-            if (currentData.type === 'tv') {
+            if (viewMode === 'torrents') {
+                renderTorrentsView();
+            } else if (currentData && currentData.type === 'tv') {
                 renderTvView(activeVoice);
-            } else {
+            } else if (activeVoice) {
                 renderMovieView(activeVoice);
             }
 
@@ -2113,6 +2283,7 @@
             bodyEl.html('<div class="ua-local-status">Пошук українських джерел...</div>');
 
             var queryUrl = buildSearchUrl(movie);
+            loadTorrentsData();
             loadProfilesList(function () {
                 if (currentData) renderControls(currentData.voices[selectedVoiceIdx] || currentData.voices[0]);
             });
@@ -2291,6 +2462,7 @@
     }
 
     function startPlugin() {
+        ensureTorrserverUrl();
         Lampa.Component.add('ua_local', UaLocalComponent);
         bindGlobalPlayerListener();
         bindHistoryAutoSync();

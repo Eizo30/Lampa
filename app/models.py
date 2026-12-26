@@ -145,3 +145,31 @@ class ProfileHistoryResponse(BaseModel):
 
     profile: ProfileInfo
     items: list[HistoryListItem] = Field(default_factory=list)
+
+
+class TorrentItem(BaseModel):
+    """Normalized Ukrainian torrent release item."""
+
+    title: str
+    tracker: str = ""
+    magnet: str
+    size: int = 0
+    size_text: str = ""
+    seeders: int = 0
+    peers: int = 0
+    quality: str = ""
+    hdr: str = ""
+    voices: list[str] = Field(default_factory=list)
+    ukrainian: bool = False
+    publish_date: str = ""
+    details: str = ""
+    category: list[int] = Field(default_factory=list)
+    ffprobe: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TorrentSearchResponse(BaseModel):
+    """Response for GET /torrents."""
+
+    items: list[TorrentItem] = Field(default_factory=list)
+    total_found: int = 0
+    ukrainian_only: bool = True

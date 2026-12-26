@@ -23,6 +23,12 @@ from app.main import (
     search_cache,
 )
 from app.models import Episode, MovieResponse, MovieVoice, ProgressPayload, Season, Subtitle, TvVoice
+import app.torrents as torrents_module
+from app.torrents import (
+    extract_quality_and_hdr,
+    is_ukrainian_torrent,
+    normalize_raw_to_torrent_item,
+)
 from app.parsers.base import BaseParser
 from app.parsers.cdn import (
     decode_playerjs_hash2,
@@ -832,6 +838,11 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "ua_local_history_cache_v1" in plugin_resp.text
     assert "fetchProfileHistory" in plugin_resp.text
     assert "newButtons.prepend(directBtn)" in plugin_resp.text
+    assert "__TORRSERVER_URL__" not in plugin_resp.text
+    assert "var DEFAULT_TORRSERVER_URL = 'http://192.168.1.5:8090';" in plugin_resp.text
+    assert "ua-local-torrent-card" in plugin_resp.text
+    assert "Lampa.Torrent.start" in plugin_resp.text
+    assert "/torrents?" in plugin_resp.text
     assert "Lampa.ContentRows" in plugin_resp.text
     assert "normalizeVoiceLabel" in plugin_resp.text
     assert "UAFilm" in plugin_resp.text
@@ -882,3 +893,95 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert profile_hist.status_code == 200
     assert len(profile_hist.json()["items"]) == 1
     assert profile_hist.json()["items"][0]["movie_card"]["id"] == 1242898
+
+
+def test_ukrainian_torrent_detection_and_normalization() -> None:
+    toloka_raw = {
+        "Title": "Хижак: Дикі землі / Predator: Badlands (2025) WEB-DL 4K 2160p HDR10 Dolby Vision",
+        "Tracker": "toloka, mazepa",
+        "MagnetUri": "magnet:?xt=urn:btih:1e1af334448bcad937a6a3cf0e0d8dffee18bed7",
+        "Size": 20 * (1024 ** 3),
+        "Seeders": 80,
+        "Peers": 4,
+        "ffprobe": [
+            {"codec_type": "video", "width": 3840, "height": 2160},
+            {"codec_type": "audio", "codec_name": "eac3", "tags": {"language": "ukr", "title": "5.1 DUB"}},
+        ],
+    }
+    is_uk, tracks = is_ukrainian_torrent(toloka_raw)
+    assert is_uk is True
+    assert tracks == ["5.1 DUB"]
+    assert extract_quality_and_hdr(toloka_raw["Title"], toloka_raw["ffprobe"]) == ("4K", "DV")
+
+    item = normalize_raw_to_torrent_item(toloka_raw)
+    assert item is not None
+    assert item.ukrainian is True
+    assert item.quality == "4K"
+    assert item.hdr == "DV"
+    assert item.size_text == "20.0 GB"
+    assert item.voices == ["5.1 DUB"]
+
+    ru_raw = {
+        "Title": "Predator: Badlands (2025) WEBRip 1080p | D | MovieDalen",
+        "Tracker": "rutor",
+        "MagnetUri": "magnet:?xt=urn:btih:ecfcb51bc8f3dd13cf8d78340c096d801b30dd9f",
+        "Size": 6 * (1024 ** 3),
+        "Seeders": 500,
+    }
+    is_uk_ru, _ = is_ukrainian_torrent(ru_raw)
+    assert is_uk_ru is False
+
+
+def test_torrents_and_jackett_endpoints(monkeypatch, tmp_path) -> None:
+    sample_raw = [
+        {
+            "Title": "Хижак: Дикі землі / Predator: Badlands (2025) WEB-DL 1080p Ukr/Eng",
+            "Tracker": "toloka",
+            "MagnetUri": "magnet:?xt=urn:btih:1111111111111111111111111111111111111111",
+            "Size": 6818260582,
+            "Seeders": 80,
+            "Peers": 4,
+            "ffprobe": [{"codec_type": "audio", "tags": {"language": "ukr", "title": "5.1 DUB"}}],
+        },
+        {
+            "Title": "Predator: Badlands (2025) 1080p RUS",
+            "Tracker": "rutor",
+            "MagnetUri": "magnet:?xt=urn:btih:2222222222222222222222222222222222222222",
+            "Size": 5000000000,
+            "Seeders": 300,
+        },
+    ]
+
+    async def fake_query_jacred(**kwargs):
+        return sample_raw
+
+    temp_cache = PersistentTTLCache(
+        namespace="torrents_test",
+        serializer=lambda v: v.model_dump_json(),
+        deserializer=lambda raw: main_module.TorrentSearchResponse.model_validate_json(raw),
+        ttl_seconds=60,
+        db_path=str(tmp_path / "tcache.db"),
+    )
+    monkeypatch.setattr(torrents_module, "query_jacred", fake_query_jacred)
+    monkeypatch.setattr(main_module, "torrent_cache", temp_cache)
+
+    client = TestClient(app)
+    resp = client.get(
+        "/torrents",
+        params={"title": "Хижак: Дикі землі", "original_title": "Predator: Badlands", "year": "2025", "type": "movie"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_found"] == 2
+    assert len(data["items"]) == 1
+    assert data["items"][0]["tracker"] == "toloka"
+    assert data["items"][0]["ukrainian"] is True
+
+    j_resp = client.get(
+        "/api/v2.0/indexers/all/results",
+        params={"Query": "Predator Badlands", "title_original": "Predator: Badlands", "year": "2025"},
+    )
+    assert j_resp.status_code == 200
+    j_data = j_resp.json()
+    assert len(j_data["Results"]) == 1
+    assert j_data["Results"][0]["Tracker"] == "toloka"
