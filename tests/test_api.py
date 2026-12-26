@@ -843,6 +843,9 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "ua-local-torrent-card" in plugin_resp.text
     assert "Lampa.Torrent.start" in plugin_resp.text
     assert "/torrents?" in plugin_resp.text
+    assert "internal_torrclient" in plugin_resp.text
+    assert "torrent_file" in plugin_resp.text
+    assert "poster: posterUrl" in plugin_resp.text
     assert "Lampa.ContentRows" in plugin_resp.text
     assert "normalizeVoiceLabel" in plugin_resp.text
     assert "UAFilm" in plugin_resp.text

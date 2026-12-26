@@ -117,12 +117,21 @@
 
     function ensureTorrserverUrl() {
         try {
-            if (
-                DEFAULT_TORRSERVER_URL &&
-                DEFAULT_TORRSERVER_URL !== '__TORRSERVER_URL__' &&
-                !String(Lampa.Storage.get('torrserver_url', '') || '').trim()
-            ) {
-                Lampa.Storage.set('torrserver_url', DEFAULT_TORRSERVER_URL);
+            if (DEFAULT_TORRSERVER_URL && DEFAULT_TORRSERVER_URL !== '__TORRSERVER_URL__') {
+                var currentUrl = String(Lampa.Storage.get('torrserver_url', '') || '').trim();
+                if (!currentUrl) {
+                    Lampa.Storage.set('torrserver_url', DEFAULT_TORRSERVER_URL);
+                    currentUrl = DEFAULT_TORRSERVER_URL;
+                }
+                if (
+                    currentUrl.replace(/\/+$/, '') === DEFAULT_TORRSERVER_URL.replace(/\/+$/, '') &&
+                    Lampa.Platform &&
+                    typeof Lampa.Platform.is === 'function' &&
+                    Lampa.Platform.is('android') &&
+                    !Lampa.Storage.field('internal_torrclient')
+                ) {
+                    Lampa.Storage.set('internal_torrclient', true);
+                }
             }
         } catch (err) {}
     }
@@ -522,6 +531,71 @@
                 if (typeof activeComponentRefresh === 'function') {
                     setTimeout(activeComponentRefresh, 100);
                 }
+            });
+        }
+
+        if (Lampa.Listener && typeof Lampa.Listener.follow === 'function') {
+            Lampa.Listener.follow('torrent_file', function (e) {
+                if (!e || e.type !== 'onenter' || !e.element) return;
+                var tMovie = (e.params && e.params.movie) || null;
+                if (!tMovie) return;
+                var tType = resolveMediaType(tMovie);
+                var tSeason = Number(e.element.season || 0);
+                var tEpisode = Number(e.element.episode || 0);
+                var tItemKey = (tType === 'tv' && tEpisode > 0)
+                    ? ('s' + (tSeason > 0 ? tSeason : 1) + 'e' + tEpisode)
+                    : 'movie';
+                var tHash = (e.element.timeline && e.element.timeline.hash) || buildTimelineHash(tMovie, tItemKey);
+                var pluginHash = buildTimelineHash(tMovie, tItemKey);
+                var pid = getActiveProfileId();
+                var tTitle = resolveMovieTitle(tMovie);
+                var tOrig = resolveOriginalTitle(tMovie);
+                var tYear = resolveMovieYear(tMovie);
+                var tMediaId = getShowKey(tMovie);
+                var tl = e.element.timeline || getTimelineData(tHash);
+                var curPct = (tl && typeof tl.percent === 'number') ? Math.round(tl.percent) : 0;
+                var curTime = (tl && typeof tl.time === 'number') ? Math.round(tl.time) : 0;
+                var curDur = (tl && typeof tl.duration === 'number') ? Math.round(tl.duration) : 0;
+
+                var meta = {
+                    media_id: tMediaId,
+                    media_type: tType,
+                    item_key: tItemKey,
+                    title: tTitle,
+                    original_title: tOrig,
+                    year: tYear,
+                    poster_path: tMovie.poster_path || '',
+                    backdrop_path: tMovie.backdrop_path || '',
+                    last_voice: '[torrent]',
+                    last_season: tType === 'tv' && tSeason > 0 ? ('Сезон ' + tSeason) : '',
+                    last_episode: tType === 'tv' ? (e.element.title || ('Серія ' + tEpisode)) : '',
+                    movie_card: buildCompactMovieCard(tMovie)
+                };
+                activePlayback = {
+                    profileId: pid,
+                    hash: tHash,
+                    percent: curPct,
+                    meta: meta,
+                    lastSentSig: '',
+                    onProgress: function (pct, timeSec, durSec) {
+                        if (pluginHash && pluginHash !== tHash && Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
+                            try {
+                                Lampa.Timeline.update({
+                                    hash: pluginHash,
+                                    time: Math.round(timeSec || 0),
+                                    duration: Math.round(durSec || 0),
+                                    percent: pct
+                                });
+                            } catch (err) {}
+                        }
+                    }
+                };
+                lastProgressPushTs = Date.now();
+                sendProgressToServer(pid, Object.assign({}, meta, {
+                    time: curTime,
+                    duration: curDur,
+                    percent: curPct
+                }));
             });
         }
 
@@ -2220,9 +2294,31 @@
                         Lampa.Noty.show('Модуль торрентів Lampa недоступний');
                         return;
                     }
+                    var existingProg = (remoteHistory && remoteHistory.progress) ? remoteHistory.progress : null;
+                    if (!existingProg || !Object.keys(existingProg).length) {
+                        sendProgressToServer(getActiveProfileId(), {
+                            media_id: mediaId,
+                            media_type: mediaType,
+                            item_key: mediaType === 'tv' ? 's1e1' : 'movie',
+                            time: 0,
+                            duration: 0,
+                            percent: 0,
+                            title: movieTitle,
+                            original_title: originalTitle,
+                            year: movieYear,
+                            poster_path: movie.poster_path || '',
+                            backdrop_path: movie.backdrop_path || '',
+                            last_voice: '[torrent]',
+                            last_season: mediaType === 'tv' ? 'Сезон 1' : '',
+                            last_episode: '',
+                            movie_card: compactCard
+                        });
+                    }
                     Lampa.Torrent.start(
                         {
                             Title: item.title,
+                            title: item.title,
+                            poster: posterUrl,
                             MagnetUri: item.magnet,
                             Size: item.size || 0,
                             Seeders: item.seeders || 0,
