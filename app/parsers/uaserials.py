@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import logging
+import re
 from typing import Any, Literal, Optional
 from urllib.parse import urljoin
 
@@ -17,6 +18,9 @@ logger = logging.getLogger(__name__)
 
 # Default CryptoJS passphrase from uafilms/core/src/providers/uaserials/decrypt.ts
 DEFAULT_UASERIALS_KEY = "297796CCB81D255125"
+
+_GENERIC_PLAYER_LABEL_RE = re.compile(r"^(?:плеєр|плеер|player|озвучка|відео)(?:\s*\d+)?$", re.IGNORECASE)
+_VOICE_META_RE = re.compile(r"^(?:озвучення|озвучка|переклад|дубляж)\s*:\s*(.+)$", re.IGNORECASE)
 
 
 def decrypt_uaserials_data_tag(data_tag: str, passphrase: str = DEFAULT_UASERIALS_KEY) -> list[dict[str, Any]]:
@@ -93,13 +97,30 @@ class UaserialsParser(BaseParser):
         return TvResponse(voices=tv_voices)
 
     async def _find_best_page_url(self, title: str, year: Optional[str]) -> Optional[str]:
-        search_url = f"{self.base_url}/index.php?do=search"
-        resp = await self._request(
-            "POST",
-            search_url,
-            data={"do": "search", "subaction": "search", "story": title},
-            headers={"Referer": self.base_url + "/"},
-        )
+        hosts = [self.base_url]
+        extra_mirrors = [
+            m.strip().rstrip("/")
+            for m in (self.settings.uaserials_mirrors or "").split(",")
+            if m.strip()
+        ]
+        for mirror in extra_mirrors:
+            if mirror not in hosts:
+                hosts.append(mirror)
+
+        resp = None
+        used_base = self.base_url
+        for host in hosts:
+            search_url = f"{host}/index.php?do=search"
+            resp = await self._request(
+                "POST",
+                search_url,
+                data={"do": "search", "subaction": "search", "story": title},
+                headers={"Referer": host + "/"},
+            )
+            if resp is not None:
+                used_base = host
+                break
+
         if resp is None:
             return None
 
@@ -112,7 +133,7 @@ class UaserialsParser(BaseParser):
             href = card.get("href")
             if not href:
                 continue
-            abs_url = urljoin(self.base_url + "/", str(href))
+            abs_url = urljoin(used_base + "/", str(href))
             title_el = card.select_one(".uas-card-title, .short-title, h2")
             title_text = title_el.get_text(" ", strip=True) if title_el else card.get_text(" ", strip=True)
             item_text = card.get_text(" ", strip=True)
@@ -124,10 +145,26 @@ class UaserialsParser(BaseParser):
 
         return best_url
 
+    @staticmethod
+    def _is_generic_player_label(label: str) -> bool:
+        return bool(_GENERIC_PLAYER_LABEL_RE.match((label or "").strip()))
+
+    @staticmethod
+    def _extract_page_voice_label(soup: BeautifulSoup) -> Optional[str]:
+        for el in soup.select("li, .short-list li, .finfo li, .uas-info li, .film-info li, .ftext li"):
+            text = el.get_text(" ", strip=True)
+            match = _VOICE_META_RE.match(text)
+            if match:
+                val = match.group(1).strip()
+                if val:
+                    return val[:60]
+        return None
+
     def _extract_players(self, soup: BeautifulSoup, page_url: str) -> list[tuple[str, str]]:
         """Extract player URLs from encrypted `data-tag*` attributes or fallback iframes."""
         players: list[tuple[str, str]] = []
         seen: set[str] = set()
+        page_voice = self._extract_page_voice_label(soup)
 
         for el in soup.select("player-control, [data-tag], [data-tag1], [data-tag2]"):
             for attr_name, raw_tag in el.attrs.items():
@@ -148,6 +185,8 @@ class UaserialsParser(BaseParser):
                     label = str(item.get("tabName") or item.get("name") or f"Плеєр {idx + 1}").strip()
                     if "трейлер" in label.lower():
                         continue
+                    if page_voice and self._is_generic_player_label(label):
+                        label = page_voice
                     abs_url = urljoin(page_url, str(url))
                     if abs_url in seen:
                         continue
@@ -163,6 +202,7 @@ class UaserialsParser(BaseParser):
                 if "tr=1" in abs_url or "/trailer/" in abs_url or abs_url in seen:
                     continue
                 seen.add(abs_url)
-                players.append((f"Плеєр {idx + 1}", abs_url))
+                label = page_voice or f"Плеєр {idx + 1}"
+                players.append((label, abs_url))
 
         return players

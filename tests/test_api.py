@@ -32,10 +32,11 @@ from app.parsers.cdn import (
     parse_playerjs_tv_voices,
 )
 from app.parsers.eneyida import EneyidaParser
+from app.parsers.klonua import KlonuaParser
 from app.parsers.uaflix import UaflixParser
 from app.parsers.uafilms import UafilmsParser
 from app.parsers.uakino import UakinoParser
-from app.parsers.uaserials import DEFAULT_UASERIALS_KEY, decrypt_uaserials_data_tag
+from app.parsers.uaserials import DEFAULT_UASERIALS_KEY, UaserialsParser, decrypt_uaserials_data_tag
 
 
 def _override_mock_settings() -> Settings:
@@ -122,9 +123,63 @@ def test_uakino_playerjs_tv_parser() -> None:
 
 
 def test_settings_uakino_domain_default_and_alias(monkeypatch) -> None:
-    assert Settings(_env_file=None).uakino_domain == "https://uakino.best"
+    assert Settings(_env_file=None).uakino_domain == "https://uakino.com.ua"
+    assert Settings(_env_file=None).klonua_domain == "https://klonua.com"
     monkeypatch.setenv("UAKINO_BASE_URL", "https://uakino.best")
     assert Settings(_env_file=None).uakino_domain == "https://uakino.best"
+
+
+def test_klonua_search_and_iframe_extraction() -> None:
+    search_html = """
+    <div class="short-news__small-card">
+      <div class="card-title__block">
+        <a href="/serialy/13358-golovnyi-pidozruvanyi.html">Головний підозрюваний</a>
+      </div>
+    </div>
+    <div class="short-news__small-card">
+      <div class="card-title__block">
+        <a href="/serialy/99999-pidozruvanyi.html">Підозрюваний</a>
+      </div>
+      <span>2011</span>
+    </div>
+    """
+    page_html = """
+    <ul class="finfo"><li>Озвучення: ICTV</li></ul>
+    <iframe src="https://www.youtube.com/embed/abc"></iframe>
+    <iframe data-src="https://ashdi.vip/serial/3637?multivoice"></iframe>
+    """
+    soup = BeautifulSoup(page_html, "html.parser")
+    voice_label = KlonuaParser._extract_page_voice_label(soup)
+    assert voice_label == "ICTV"
+    iframes = KlonuaParser._extract_iframes(soup, "https://klonua.com/serialy/99999-pidozruvanyi.html", voice_label)
+    assert iframes == [("ICTV", "https://ashdi.vip/serial/3637?multivoice")]
+
+    class FakeSession:
+        async def request(self, method, url, **kwargs):
+            return SimpleNamespace(status_code=200, headers={}, text=search_html)
+
+    parser = KlonuaParser(Settings(_env_file=None), client=FakeSession())
+    found = asyncio.run(parser._find_best_page_url("Підозрюваний", "2011"))
+    assert found == "https://klonua.com/serialy/99999-pidozruvanyi.html"
+
+
+def test_uaserials_extract_page_voice_label_replaces_generic() -> None:
+    page_html = """
+    <ul class="finfo">
+      <li>Рік: 2025</li>
+      <li>Переклад: професійний дубльований</li>
+    </ul>
+    <iframe src="https://ashdi.vip/vod/12345"></iframe>
+    """
+    soup = BeautifulSoup(page_html, "html.parser")
+    assert UaserialsParser._extract_page_voice_label(soup) == "професійний дубльований"
+    assert UaserialsParser._is_generic_player_label("Плеєр") is True
+    assert UaserialsParser._is_generic_player_label("Плеєр 1") is True
+    assert UaserialsParser._is_generic_player_label("ICTV") is False
+
+    parser = UaserialsParser(Settings(_env_file=None))
+    players = parser._extract_players(soup, "https://uaserials.com/test.html")
+    assert players == [("професійний дубльований", "https://ashdi.vip/vod/12345")]
 
 
 def test_post_redirect_preserves_body_and_403_logs(caplog) -> None:
@@ -720,6 +775,12 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "getSourceGroups" in plugin_resp.text
     assert "ua-local-voice-btn" in plugin_resp.text
     assert "findMatchingSeasonIndex" in plugin_resp.text
+    assert "registerContinueRow" in plugin_resp.text
+    assert "Lampa.ContentRows" in plugin_resp.text
+    assert "normalizeVoiceLabel" in plugin_resp.text
+    assert "UAFilm" in plugin_resp.text
+    assert "full_start" in plugin_resp.text
+    assert "head.last" in plugin_resp.text
     assert ".ua-local-season-btn.is-watched" in plugin_resp.text
     assert "Array.isArray(already.history)" in plugin_resp.text
     assert "data-focus-key" in plugin_resp.text

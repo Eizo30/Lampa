@@ -21,6 +21,7 @@
     var historyAutoSyncBound = false;
     var lastHistorySyncTs = 0;
     var lastHistorySyncProfile = '';
+    var serverHistoryItems = [];
 
     function injectStyles() {
         if (document.getElementById('ua-local-styles')) return;
@@ -191,6 +192,54 @@
         }
     }
 
+    function buildLampaCardFromHistoryItem(item) {
+        var cardObj = item.movie_card && Object.keys(item.movie_card).length
+            ? Object.assign({}, item.movie_card)
+            : {};
+        if (!cardObj.id) {
+            var numericId = Number(item.media_id);
+            cardObj.id = isNaN(numericId) ? item.media_id : numericId;
+        }
+        if (!cardObj.source) cardObj.source = 'tmdb';
+        if (item.media_type === 'tv') {
+            if (!cardObj.name) cardObj.name = item.title || item.original_title || '';
+            if (!cardObj.original_name) cardObj.original_name = item.original_title || '';
+            if (!cardObj.first_air_date && item.year) cardObj.first_air_date = item.year + '-01-01';
+        } else {
+            if (!cardObj.title) cardObj.title = item.title || item.original_title || '';
+            if (!cardObj.original_title) cardObj.original_title = item.original_title || '';
+            if (!cardObj.release_date && item.year) cardObj.release_date = item.year + '-01-01';
+        }
+        if (!cardObj.poster_path && item.poster_path) cardObj.poster_path = item.poster_path;
+        if (!cardObj.backdrop_path && item.backdrop_path) cardObj.backdrop_path = item.backdrop_path;
+        if (!cardObj.img && cardObj.poster_path) cardObj.img = resolveImageUrl(cardObj.poster_path, 'w300');
+        return cardObj;
+    }
+
+    function registerContinueRow() {
+        if (!Lampa.ContentRows || typeof Lampa.ContentRows.add !== 'function') return;
+        try {
+            Lampa.ContentRows.add({
+                index: 0,
+                name: 'ua_local_continue',
+                title: PLUGIN_TITLE + ' · Продовжити',
+                screen: ['main'],
+                call: function () {
+                    var list = serverHistoryItems.filter(function (it) {
+                        return !(it.media_type === 'movie' && Number(it.percent || 0) >= 85);
+                    });
+                    if (!list.length) return;
+                    return function (call) {
+                        call({
+                            results: list.slice(0, 20).map(buildLampaCardFromHistoryItem),
+                            title: PLUGIN_TITLE + ' · Продовжити'
+                        });
+                    };
+                }
+            });
+        } catch (err) {}
+    }
+
     function syncNativeLampaHistory(profileId, force) {
         if (!profileId || !Lampa.Favorite || typeof Lampa.Favorite.add !== 'function') return;
         var now = Date.now();
@@ -203,6 +252,7 @@
         var url = API_URL + '/history/' + encodeURIComponent(profileId) + '?limit=50';
         var handle = function (data) {
             if (!data || !Array.isArray(data.items)) return;
+            serverHistoryItems = data.items.slice();
 
             var syncedMap = Lampa.Storage.get(STORAGE_SYNCED_TS_KEY, {});
             if (!syncedMap || typeof syncedMap !== 'object') syncedMap = {};
@@ -223,26 +273,7 @@
             var items = data.items.slice().reverse();
             items.forEach(function (item) {
                 try {
-                    var cardObj = item.movie_card && Object.keys(item.movie_card).length
-                        ? Object.assign({}, item.movie_card)
-                        : {};
-                    if (!cardObj.id) {
-                        var numericId = Number(item.media_id);
-                        cardObj.id = isNaN(numericId) ? item.media_id : numericId;
-                    }
-                    if (!cardObj.source) cardObj.source = 'tmdb';
-                    if (item.media_type === 'tv') {
-                        if (!cardObj.name) cardObj.name = item.title || item.original_title || '';
-                        if (!cardObj.original_name) cardObj.original_name = item.original_title || '';
-                        if (!cardObj.first_air_date && item.year) cardObj.first_air_date = item.year + '-01-01';
-                    } else {
-                        if (!cardObj.title) cardObj.title = item.title || item.original_title || '';
-                        if (!cardObj.original_title) cardObj.original_title = item.original_title || '';
-                        if (!cardObj.release_date && item.year) cardObj.release_date = item.year + '-01-01';
-                    }
-                    if (!cardObj.poster_path && item.poster_path) cardObj.poster_path = item.poster_path;
-                    if (!cardObj.backdrop_path && item.backdrop_path) cardObj.backdrop_path = item.backdrop_path;
-                    if (!cardObj.img && cardObj.poster_path) cardObj.img = resolveImageUrl(cardObj.poster_path, 'w300');
+                    var cardObj = buildLampaCardFromHistoryItem(item);
 
                     var idStr = String(cardObj.id);
                     var syncKey = profileId + '::' + idStr;
@@ -600,8 +631,20 @@
         if (lower === 'uaflix') return 'UAFlix';
         if (lower === 'uaserials') return 'UASerials';
         if (lower === 'eneyida') return 'Eneyida';
+        if (lower === 'klonua') return 'UAFilm';
         if (lower === 'uakino') return 'UAKino';
         return tag || 'UA Local';
+    }
+
+    function normalizeVoiceLabel(name) {
+        var s = String(name || '').replace(/\s+/g, ' ').trim();
+        s = s.replace(/\s*\((?:ukr|укр)\)\s*$/i, '').trim();
+        s = s.replace(/\s*[\/|]\s*Озвучка(?=\s*(?:#\d+)?$)/i, '').trim();
+        s = s.replace(/професійний дубльований|український дубляж/gi, 'Дубляж');
+        s = s.replace(/професійний багатоголосий|багатоголосий закадровий/gi, 'Багатоголосий');
+        s = s.replace(/двоголосий закадровий/gi, 'Двоголосий');
+        s = s.replace(/одноголосий закадровий/gi, 'Одноголосий');
+        return s.replace(/\s+/g, ' ').trim() || 'Озвучка';
     }
 
     function extractQualityAndRelease(text) {
@@ -642,7 +685,7 @@
         var rawName = (voice && voice.name) ? String(voice.name) : 'Українська озвучка';
         var tagMatch = rawName.match(/^\[([^\]]+)\]\s*(.*)$/);
         var source = tagMatch ? mapSourceLabel(tagMatch[1]) : 'UA Local';
-        var cleanVoice = tagMatch ? (tagMatch[2] || 'Озвучка') : rawName;
+        var cleanVoice = normalizeVoiceLabel(tagMatch ? (tagMatch[2] || 'Озвучка') : rawName);
 
         var sampleUrl = '';
         if (voice && voice.url) {
@@ -2151,6 +2194,10 @@
                 }
 
                 var directBtn = createCardButton('view--ua-local-direct');
+                directBtn.on('hover:focus', function () {
+                    var head = e.link && e.link.items && e.link.items[0];
+                    if (head) head.last = directBtn[0];
+                });
                 var playBtn = newButtons.find('.button--play').first();
                 if (playBtn.length) {
                     playBtn.after(directBtn);
@@ -2170,6 +2217,13 @@
                 }
             }
 
+            if (Lampa.Controller && typeof Lampa.Controller.enabled === 'function') {
+                var enabledCtrl = Lampa.Controller.enabled();
+                if (enabledCtrl && enabledCtrl.name === 'full_start') {
+                    Lampa.Controller.toggle('full_start');
+                }
+            }
+
             if (e.data && e.data.movie) {
                 prefetchMovie(e.data.movie);
             }
@@ -2180,6 +2234,7 @@
         Lampa.Component.add('ua_local', UaLocalComponent);
         bindGlobalPlayerListener();
         bindHistoryAutoSync();
+        registerContinueRow();
         attachMovieCardButton();
         loadProfilesList(function () {
             syncNativeLampaHistory(getActiveProfileId(), true);

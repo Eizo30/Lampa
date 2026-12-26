@@ -33,6 +33,7 @@ from app.models import (
 from app.parsers import (
     BaseParser,
     EneyidaParser,
+    KlonuaParser,
     MockParser,
     UaflixParser,
     UafilmsParser,
@@ -267,6 +268,8 @@ async def _search_all_providers(
         EneyidaParser(cfg, client=_shared_curl_session),
         UaflixParser(cfg, client=_shared_curl_session),
         UaserialsParser(cfg, client=_shared_curl_session),
+        KlonuaParser(cfg, client=_shared_curl_session),
+        UakinoParser(cfg, client=_shared_curl_session),
     ])
 
     tasks = []
@@ -321,6 +324,7 @@ def _build_single_parser(cfg: Settings) -> BaseParser:
         "uaflix": UaflixParser,
         "uaserials": UaserialsParser,
         "uakino": UakinoParser,
+        "klonua": KlonuaParser,
     }
     parser_cls = mapping.get(cfg.parser_provider, EneyidaParser)
     return parser_cls(cfg, client=_shared_curl_session)

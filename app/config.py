@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     # Mock mode for quick UI testing without hitting external sites
     use_mock: bool = False
     mock_fallback_on_empty: bool = False
-    parser_provider: Literal["auto", "uafilms", "eneyida", "uaflix", "uaserials", "uakino"] = "auto"
+    parser_provider: Literal["auto", "uafilms", "eneyida", "uaflix", "uaserials", "uakino", "klonua"] = "auto"
 
     # UAFilms API (optional; when UAFILMS_API_KEY is set, enables all UAFilms providers)
     uafilms_api_url: str = "https://films.aartzz.pp.ua"
@@ -41,12 +41,14 @@ class Settings(BaseSettings):
 
     # Configurable parser domains (easy to update when mirrors change)
     uakino_domain: str = Field(
-        default="https://uakino.best",
+        default="https://uakino.com.ua",
         validation_alias=AliasChoices("UAKINO_DOMAIN", "UAKINO_BASE_URL"),
     )
     uaserials_domain: str = "https://uaserials.com"
+    uaserials_mirrors: str = "https://uaserials.my,https://uaserials.fm,https://uaserials.pro"
     eneyida_domain: str = "https://eneyida.tv"
     uaflix_domain: str = "https://uafix.net"
+    klonua_domain: str = "https://klonua.com"
 
     # Optional custom User-Agent
     user_agent: str = (

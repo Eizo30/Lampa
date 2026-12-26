@@ -16,6 +16,7 @@ from app.models import (
     TvVoice,
 )
 from app.parsers.base import BaseParser
+from app.parsers.cdn import extract_from_iframe
 
 logger = logging.getLogger(__name__)
 
@@ -76,14 +77,13 @@ class UakinoParser(BaseParser):
             return None
 
         soup = BeautifulSoup(resp.text, "html.parser")
-        candidates = soup.select("div.movie-item, article.short-story, div.short-item")
+        candidates = soup.select("div.ua-card-wrap, div.movie-item, article.short-story, div.short-item")
         if not candidates:
             # Fallback to any anchor inside search results
             candidates = soup.select("a.movie-title, .short-title a")
 
-        target_norm = self.normalize_title(title)
         best_url: Optional[str] = None
-        best_score = -1
+        best_score = 0
 
         for item in candidates[:15]:
             link = item if item.name == "a" else item.select_one("a.movie-title, .short-title a, a[href]")
@@ -93,22 +93,13 @@ class UakinoParser(BaseParser):
             href = urljoin(self.base_url + "/", str(link["href"]))
             item_text = item.get_text(" ", strip=True)
             title_text = link.get_text(" ", strip=True)
-            norm_candidate = self.normalize_title(title_text)
-
-            score = 0
-            if norm_candidate == target_norm:
-                score += 10
-            elif target_norm and target_norm in norm_candidate:
-                score += 5
-
-            if year and year in item_text:
-                score += 4
+            score = self.score_candidate(title, title_text, item_text, year)
 
             if score > best_score:
                 best_score = score
                 best_url = href
 
-        return best_url
+        return best_url if best_score > 0 else None
 
     async def _extract_movie_voices(self, soup: BeautifulSoup, page_url: str) -> list[MovieVoice]:
         """Extract direct stream URLs for a movie from iframes or inline Playerjs scripts."""
@@ -121,15 +112,23 @@ class UakinoParser(BaseParser):
                 seen_urls.add(match)
                 voices.append(MovieVoice(name="Українська озвучка", url=match))
 
-        # 2. Check player iframes (e.g. Ashdi / Tortuga)
+        # 2. Check player iframes (e.g. Ashdi / Tortuga / HDVB)
         iframes = self._collect_player_iframes(soup, page_url)
         for label, iframe_url in iframes:
-            extracted = await self._parse_iframe_streams(iframe_url, page_url)
-            for stream_name, stream_url in extracted:
-                if stream_url not in seen_urls:
-                    seen_urls.add(stream_url)
-                    voice_name = stream_name or label or "Український дубляж"
-                    voices.append(MovieVoice(name=voice_name, url=stream_url))
+            movie_voices, _ = await extract_from_iframe(
+                self._request, iframe_url, page_url, label, "movie"
+            )
+            for mv in movie_voices:
+                if mv.url not in seen_urls:
+                    seen_urls.add(mv.url)
+                    voices.append(mv)
+            if not movie_voices:
+                extracted = await self._parse_iframe_streams(iframe_url, page_url)
+                for stream_name, stream_url in extracted:
+                    if stream_url not in seen_urls:
+                        seen_urls.add(stream_url)
+                        voice_name = stream_name or label or "Український дубляж"
+                        voices.append(MovieVoice(name=voice_name, url=stream_url))
 
         return voices
 
@@ -154,9 +153,15 @@ class UakinoParser(BaseParser):
                     if parsed:
                         return parsed
 
-        # 2. Fallback: inspect player iframes for Playerjs JSON playlists
+        # 2. Fallback: inspect player iframes via CDN extractor or Playerjs JSON
         iframes = self._collect_player_iframes(soup, page_url)
         for label, iframe_url in iframes:
+            _, extracted_tv = await extract_from_iframe(
+                self._request, iframe_url, page_url, label or "Українська озвучка", "tv"
+            )
+            if extracted_tv:
+                voices.extend(extracted_tv)
+                continue
             resp = await self._request("GET", iframe_url, headers={"Referer": page_url})
             if resp is None:
                 continue
@@ -176,10 +181,13 @@ class UakinoParser(BaseParser):
             if not src:
                 continue
             abs_url = urljoin(page_url, str(src))
+            lower = abs_url.lower()
+            if "youtube.com" in lower or "youtu.be" in lower or "/trailer/" in lower or "tr=1" in lower:
+                continue
             if abs_url in seen:
                 continue
             seen.add(abs_url)
-            label = str(iframe.get("title") or iframe.get("data-voice") or "Плеєр").strip()
+            label = str(iframe.get("title") or iframe.get("data-voice") or "Озвучка").strip()
             results.append((label, abs_url))
 
         return results
