@@ -716,6 +716,10 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "view--ua-local-direct" in plugin_resp.text
     assert ".buttons--container" in plugin_resp.text
     assert "mask-image" in plugin_resp.text
+    assert "openVoiceDrawer" in plugin_resp.text
+    assert "getSourceGroups" in plugin_resp.text
+    assert "ua-local-voice-btn" in plugin_resp.text
+    assert "findMatchingSeasonIndex" in plugin_resp.text
     assert ".ua-local-season-btn.is-watched" in plugin_resp.text
     assert "Array.isArray(already.history)" in plugin_resp.text
     assert "data-focus-key" in plugin_resp.text

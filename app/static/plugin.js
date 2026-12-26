@@ -50,6 +50,8 @@
             '.ua-local-controls-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; }',
             '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.44em 1em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 0.9em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
             '.ua-local-pill-btn.focus { background: #fff; color: #111; transform: scale(1.03); }',
+            '.ua-local-voice-btn { max-width: 22em; }',
+            '.ua-local-pill-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }',
             '.ua-local-continue-btn { background: rgba(229, 160, 13, 0.92); color: #111; border-color: #e5a00d; font-weight: 700; }',
             '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111; box-shadow: 0 0 18px rgba(255,255,255,0.35); }',
             '.ua-local-profile-btn { padding: 0.32em 0.95em 0.32em 0.42em; border-color: rgba(255,255,255,0.22); }',
@@ -850,21 +852,111 @@
             heroEl.append(infoEl);
         }
 
+        function pluralizeVoices(count) {
+            var mod10 = count % 10;
+            var mod100 = count % 100;
+            if (mod10 === 1 && mod100 !== 11) return count + ' озвучка';
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return count + ' озвучки';
+            return count + ' озвучок';
+        }
+
+        function getQualityRank(q) {
+            if (q === '4K') return 5;
+            if (q === '1440p') return 4;
+            if (q === '1080p') return 3;
+            if (q === '720p') return 2;
+            if (q === '480p') return 1;
+            return 0;
+        }
+
+        function getSourceGroups() {
+            var groups = [];
+            var bySource = {};
+            var voices = (currentData && currentData.voices) ? currentData.voices : [];
+            voices.forEach(function (voice, idx) {
+                var meta = parseVoiceMeta(voice);
+                var key = meta.source || 'UA Local';
+                if (!bySource[key]) {
+                    bySource[key] = {
+                        source: key,
+                        entries: [],
+                        bestQuality: '',
+                        hasSub: false
+                    };
+                    groups.push(bySource[key]);
+                }
+                var group = bySource[key];
+                group.entries.push({
+                    voice: voice,
+                    index: idx,
+                    meta: meta
+                });
+                if (getQualityRank(meta.quality) > getQualityRank(group.bestQuality)) {
+                    group.bestQuality = meta.quality;
+                }
+                if (hasSubtitles(voice)) {
+                    group.hasSub = true;
+                }
+            });
+            return groups;
+        }
+
+        function formatVoiceButtonLabel(meta) {
+            var raw = String((meta && meta.voiceName) || 'Озвучка').trim();
+            var cleaned = raw.replace(/\s*\((?:2160p|4K|1440p|QHD|1080p|FHD|720p|HD|480p|SD|Auto)\)(?=\s*(?:#\d+)?$)/i, '').trim();
+            return cleaned || raw;
+        }
+
+        function findMatchingSeasonIndex(prevSeasonLabel, targetVoice) {
+            if (!prevSeasonLabel || !targetVoice || !targetVoice.seasons || !targetVoice.seasons.length) {
+                return 0;
+            }
+            var targetClean = cleanSeasonLabel(prevSeasonLabel);
+            var targetNumMatch = targetClean.match(/(\d+)/);
+            var targetNum = targetNumMatch ? targetNumMatch[1] : '';
+
+            for (var i = 0; i < targetVoice.seasons.length; i++) {
+                var sClean = cleanSeasonLabel(targetVoice.seasons[i].name);
+                if (sClean === targetClean) return i;
+            }
+            if (targetNum) {
+                for (var j = 0; j < targetVoice.seasons.length; j++) {
+                    var sMatch = cleanSeasonLabel(targetVoice.seasons[j].name).match(/(\d+)/);
+                    if (sMatch && sMatch[1] === targetNum) return j;
+                }
+            }
+            return 0;
+        }
+
+        function getCurrentSeasonLabel() {
+            if (!currentData || currentData.type !== 'tv' || !currentData.voices || !currentData.voices.length) {
+                return '';
+            }
+            var curVoice = currentData.voices[selectedVoiceIdx] || currentData.voices[0];
+            var curSeasons = (curVoice && curVoice.seasons) ? curVoice.seasons : [];
+            var curSeason = curSeasons[selectedSeasonIdx] || curSeasons[0];
+            return curSeason ? cleanSeasonLabel(curSeason.name) : '';
+        }
+
         function openSourceDrawer() {
             if (!currentData || !currentData.voices || !currentData.voices.length) return;
+            var activeVoice = currentData.voices[selectedVoiceIdx] || currentData.voices[0];
+            var activeSource = parseVoiceMeta(activeVoice).source;
+            var groups = getSourceGroups();
 
-            var items = currentData.voices.map(function (voice, idx) {
-                var meta = parseVoiceMeta(voice);
+            var items = groups.map(function (group) {
                 return {
                     title: [
-                        meta.source,
-                        meta.quality,
-                        meta.releaseType,
-                        hasSubtitles(voice) ? 'SUB' : ''
+                        group.source,
+                        group.bestQuality,
+                        group.hasSub ? 'SUB' : ''
                     ].filter(Boolean).join(' · '),
-                    subtitle: movieTitle + (meta.voiceName ? ' — ' + meta.voiceName : ''),
-                    selected: idx === selectedVoiceIdx,
-                    index: idx
+                    subtitle: group.entries.length === 1
+                        ? group.entries[0].meta.voiceName
+                        : pluralizeVoices(group.entries.length),
+                    selected: group.source === activeSource,
+                    source: group.source,
+                    firstIndex: group.entries[0].index
                 };
             });
 
@@ -872,9 +964,66 @@
                 title: 'Джерело',
                 items: items,
                 onSelect: function (item) {
-                    selectedVoiceIdx = item.index;
-                    selectedSeasonIdx = 0;
+                    if (item.source !== activeSource) {
+                        var prevSeasonLabel = getCurrentSeasonLabel();
+                        selectedVoiceIdx = item.firstIndex;
+                        var newVoice = currentData.voices[selectedVoiceIdx];
+                        selectedSeasonIdx = findMatchingSeasonIndex(prevSeasonLabel, newVoice);
+                        if (currentData.type === 'tv' && newVoice && newVoice.seasons && newVoice.seasons[selectedSeasonIdx]) {
+                            saveLastState(movie, newVoice.name, newVoice.seasons[selectedSeasonIdx].name);
+                        }
+                    }
                     lastFocusKey = 'source';
+                    lastFocused = null;
+                    renderContent();
+                    Lampa.Controller.toggle('content');
+                },
+                onBack: function () {
+                    Lampa.Controller.toggle('content');
+                }
+            });
+        }
+
+        function openVoiceDrawer() {
+            if (!currentData || !currentData.voices || !currentData.voices.length) return;
+            var activeVoice = currentData.voices[selectedVoiceIdx] || currentData.voices[0];
+            var activeSource = parseVoiceMeta(activeVoice).source;
+            var groups = getSourceGroups();
+            var activeGroup = null;
+            for (var i = 0; i < groups.length; i++) {
+                if (groups[i].source === activeSource) {
+                    activeGroup = groups[i];
+                    break;
+                }
+            }
+            if (!activeGroup || !activeGroup.entries.length) return;
+
+            var items = activeGroup.entries.map(function (entry) {
+                var sub = [
+                    entry.meta.quality,
+                    entry.meta.releaseType,
+                    hasSubtitles(entry.voice) ? 'SUB' : ''
+                ].filter(Boolean).join(' · ') || movieTitle;
+                return {
+                    title: entry.meta.voiceName,
+                    subtitle: sub,
+                    selected: entry.index === selectedVoiceIdx,
+                    index: entry.index
+                };
+            });
+
+            Lampa.Select.show({
+                title: 'Озвучка',
+                items: items,
+                onSelect: function (item) {
+                    var prevSeasonLabel = getCurrentSeasonLabel();
+                    selectedVoiceIdx = item.index;
+                    var newVoice = currentData.voices[selectedVoiceIdx];
+                    selectedSeasonIdx = findMatchingSeasonIndex(prevSeasonLabel, newVoice);
+                    if (currentData.type === 'tv' && newVoice && newVoice.seasons && newVoice.seasons[selectedSeasonIdx]) {
+                        saveLastState(movie, newVoice.name, newVoice.seasons[selectedSeasonIdx].name);
+                    }
+                    lastFocusKey = 'voice';
                     lastFocused = null;
                     renderContent();
                     Lampa.Controller.toggle('content');
@@ -1505,10 +1654,20 @@
             var leftWrap = $('<div class="ua-local-controls-left"></div>');
             var meta = parseVoiceMeta(activeVoice);
             var sourceBtn = $('<div class="ua-local-pill-btn selector"></div>').text(
-                'Джерело: ' + [meta.source, meta.quality].filter(Boolean).join(' · ') + ' ▾'
+                'Джерело: ' + meta.source + ' ▾'
             );
             bindSelectorEvents(sourceBtn, openSourceDrawer, 'source');
             leftWrap.append(sourceBtn);
+
+            var voiceBtn = $('<div class="ua-local-pill-btn ua-local-voice-btn selector"></div>');
+            voiceBtn.append(
+                $('<span class="ua-local-pill-label"></span>').text(
+                    'Озвучка: ' + formatVoiceButtonLabel(meta)
+                )
+            );
+            voiceBtn.append('<span>▾</span>');
+            bindSelectorEvents(voiceBtn, openVoiceDrawer, 'voice');
+            leftWrap.append(voiceBtn);
 
             var target = findResumeTarget(activeVoice);
             if (target) {
