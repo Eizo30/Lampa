@@ -706,13 +706,16 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "getSeasonStats" in plugin_resp.text
     assert "formatTimecode" in plugin_resp.text
     assert "ua-local-continue-btn" in plugin_resp.text
-    assert "ua-local-mark-season-btn" in plugin_resp.text
+    assert "ua-local-mark-season-btn" not in plugin_resp.text
     assert "ua-local-section-title" in plugin_resp.text
     assert "ua-local-ep-time" in plugin_resp.text
     assert "ua-local-rating" in plugin_resp.text
     assert "ua-local-season-count" in plugin_resp.text
     assert "findResumeTarget" in plugin_resp.text
     assert ".button--play" in plugin_resp.text
+    assert "view--ua-local-direct" in plugin_resp.text
+    assert ".buttons--container" in plugin_resp.text
+    assert "mask-image" in plugin_resp.text
     assert ".ua-local-season-btn.is-watched" in plugin_resp.text
     assert "Array.isArray(already.history)" in plugin_resp.text
     assert "data-focus-key" in plugin_resp.text

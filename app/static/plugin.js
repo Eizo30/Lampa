@@ -28,46 +28,43 @@
         var style = document.createElement('style');
         style.id = 'ua-local-styles';
         style.textContent = [
-            '.ua-local-page { position: relative; padding: 1.8em 2.4em 4em; color: #fff; }',
-            '.ua-local-backdrop { position: absolute; top: 0; left: 0; right: 0; height: 24em; overflow: hidden; pointer-events: none; z-index: 0; }',
-            '.ua-local-backdrop-img { position: absolute; inset: 0; background-size: cover; background-position: center 25%; filter: blur(22px) brightness(0.38); transform: scale(1.08); }',
-            '.ua-local-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(16,18,22,0.25) 0%, rgba(16,18,22,0.85) 65%, rgba(16,18,22,1) 100%); }',
+            '.ua-local-page { position: relative; padding: 0.9em 2.2em 3em; color: #fff; }',
+            '.ua-local-backdrop { position: absolute; top: 0; left: 0; right: 0; height: 14.5em; overflow: hidden; pointer-events: none; z-index: 0; }',
+            '.ua-local-backdrop-img { position: absolute; inset: 0; background-size: cover; background-position: center 22%; opacity: 0.44; -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); }',
+            '.ua-local-backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.38) 52%, rgba(0,0,0,0.12) 100%); -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.75) 55%, rgba(0,0,0,0) 100%); }',
             '.ua-local-inner { position: relative; z-index: 1; }',
 
             /* Header */
-            '.ua-local-hero { display: flex; align-items: flex-start; gap: 1.6em; margin-bottom: 1.6em; }',
-            '.ua-local-poster { width: 8.6em; height: 12.8em; border-radius: 0.6em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); box-shadow: 0 10px 28px rgba(0,0,0,0.45); }',
-            '.ua-local-hero-info { flex: 1; min-width: 0; padding-top: 0.2em; }',
-            '.ua-local-title { font-size: 2.1em; font-weight: 700; line-height: 1.15; margin-bottom: 0.35em; }',
-            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55em; font-size: 1em; color: rgba(255,255,255,0.75); margin-bottom: 0.7em; }',
+            '.ua-local-hero { display: flex; align-items: flex-start; gap: 1.25em; margin-bottom: 1em; }',
+            '.ua-local-poster { width: 5.5em; height: 8.2em; border-radius: 0.5em; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); box-shadow: 0 8px 22px rgba(0,0,0,0.45); }',
+            '.ua-local-hero-info { flex: 1; min-width: 0; padding-top: 0.08em; }',
+            '.ua-local-title { font-size: 1.75em; font-weight: 700; line-height: 1.15; margin-bottom: 0.25em; }',
+            '.ua-local-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.48em; font-size: 0.92em; color: rgba(255,255,255,0.78); margin-bottom: 0.45em; }',
             '.ua-local-meta-dot { opacity: 0.5; }',
             '.ua-local-rating { display: inline-flex; align-items: center; gap: 0.25em; font-weight: 700; color: #fbbf24; }',
             '.ua-local-quality-badge { display: inline-block; padding: 0.12em 0.55em; border: 1px solid rgba(255,255,255,0.45); border-radius: 0.35em; font-size: 0.85em; font-weight: 600; color: #fff; background: rgba(255,255,255,0.08); }',
-            '.ua-local-overview { font-size: 0.98em; line-height: 1.45; color: rgba(255,255,255,0.72); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 62em; }',
+            '.ua-local-overview { font-size: 0.9em; line-height: 1.38; color: rgba(255,255,255,0.72); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 64em; }',
 
             /* Controls row */
-            '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.8em; margin-bottom: 1.4em; }',
-            '.ua-local-controls-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7em; }',
-            '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.62em 1.25em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 1em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
+            '.ua-local-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65em; margin-bottom: 0.85em; }',
+            '.ua-local-controls-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; }',
+            '.ua-local-pill-btn { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.44em 1em; border-radius: 2em; background: rgba(255,255,255,0.12); color: #fff; font-size: 0.9em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.15s; border: 2px solid transparent; }',
             '.ua-local-pill-btn.focus { background: #fff; color: #111; transform: scale(1.03); }',
             '.ua-local-continue-btn { background: rgba(229, 160, 13, 0.92); color: #111; border-color: #e5a00d; font-weight: 700; }',
             '.ua-local-continue-btn.focus { background: #fff; border-color: #fff; color: #111; box-shadow: 0 0 18px rgba(255,255,255,0.35); }',
-            '.ua-local-profile-btn { padding: 0.42em 1.15em 0.42em 0.55em; border-color: rgba(255,255,255,0.22); }',
-            '.ua-local-avatar { width: 1.55em; height: 1.55em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.85em; font-weight: 800; color: #fff; flex-shrink: 0; }',
+            '.ua-local-profile-btn { padding: 0.32em 0.95em 0.32em 0.42em; border-color: rgba(255,255,255,0.22); }',
+            '.ua-local-avatar { width: 1.42em; height: 1.42em; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 800; color: #fff; flex-shrink: 0; }',
 
             /* Seasons row */
-            '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.65em; margin-bottom: 0.9em; }',
-            '.ua-local-season-btn { padding: 0.5em 1.1em; border-radius: 2em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.95em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s; border: 2px solid transparent; }',
+            '.ua-local-seasons { display: flex; flex-wrap: wrap; gap: 0.55em; margin-bottom: 0.8em; }',
+            '.ua-local-season-btn { padding: 0.36em 0.92em; border-radius: 1.6em; background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); font-size: 0.88em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s; border: 2px solid transparent; }',
             '.ua-local-season-count { opacity: 0.68; font-weight: 500; margin-left: 0.35em; font-size: 0.9em; }',
             '.ua-local-season-btn.is-active { background: rgba(229, 160, 13, 0.24); border-color: #e5a00d; color: #ffd166; }',
             '.ua-local-season-btn.is-watched { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.85); color: #6ee7b7; }',
             '.ua-local-season-btn.is-watched.is-active { background: rgba(16, 185, 129, 0.36); border-color: #e5a00d; color: #fff; }',
             '.ua-local-season-btn.focus { background: #fff; border-color: #fff; color: #111; transform: scale(1.04); }',
             '.ua-local-season-btn.focus .ua-local-season-count { opacity: 0.8; }',
-            '.ua-local-season-actions { display: flex; align-items: center; gap: 0.65em; margin-bottom: 1.1em; }',
-            '.ua-local-mark-season-btn { padding: 0.42em 0.95em; border-radius: 2em; background: rgba(255,255,255,0.08); border: 1.5px solid rgba(255,255,255,0.18); color: rgba(255,255,255,0.88); font-size: 0.88em; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.15s; }',
-            '.ua-local-mark-season-btn.focus { background: #fff; border-color: #fff; color: #111; transform: scale(1.03); }',
-            '.ua-local-section-title { font-size: 1.08em; font-weight: 700; color: rgba(255,255,255,0.9); margin-bottom: 0.85em; }',
+            '.ua-local-section-title { font-size: 0.98em; font-weight: 700; color: rgba(255,255,255,0.9); margin-bottom: 0.65em; }',
 
             /* Unified cards (movie + episodes) */
             '.ua-local-movie-wrap { max-width: 28em; }',
@@ -79,12 +76,12 @@
             '.ua-local-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.22); z-index: 2; }',
             '.ua-local-progress-fill { height: 100%; background: #e5a00d; }',
             '.ua-local-progress-fill.is-done { background: #10b981; }',
-            '.ua-local-card-body { padding: 0.65em 0.8em 0.78em; }',
+            '.ua-local-card-body { padding: 0.55em 0.72em 0.65em; }',
             '.ua-local-card-title { margin-top: 0; font-size: 1.02em; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
             '.ua-local-card-sub { margin-top: 0.25em; font-size: 0.84em; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
 
             /* Episodes 4-column grid */
-            '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.15em; }',
+            '.ua-local-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1em; }',
             '.ua-local-ep-card.is-watched .ua-local-thumb, .ua-local-movie-card.is-watched .ua-local-thumb { filter: brightness(0.62) saturate(0.65); }',
             '.ua-local-ep-card.is-watched.focus .ua-local-thumb, .ua-local-movie-card.is-watched.focus .ua-local-thumb { filter: none; }',
             '.ua-local-ep-card.is-watched .ua-local-card-title, .ua-local-movie-card.is-watched .ua-local-card-title { color: rgba(255, 255, 255, 0.58); }',
@@ -1669,7 +1666,6 @@
             var meta = parseVoiceMeta(activeVoice);
             var seasons = activeVoice.seasons || [];
             var activeSeason = seasons[selectedSeasonIdx] || seasons[0];
-            var activeStats = activeSeason ? getSeasonStats(activeSeason) : { watchedCount: 0, totalCount: 0, fullyWatched: false };
 
             if (seasons.length) {
                 var seasonsRow = $('<div class="ua-local-seasons"></div>');
@@ -1706,65 +1702,6 @@
                 bodyEl.append('<div class="ua-local-status">У цьому сезоні серій не знайдено.</div>');
                 return;
             }
-
-            var seasonActions = $('<div class="ua-local-season-actions"></div>');
-            var markSeasonBtn = $('<div class="ua-local-mark-season-btn selector"></div>').text(
-                activeStats.fullyWatched ? '✕ Зняти позначку сезону' : '✓ Весь сезон'
-            );
-            bindSelectorEvents(markSeasonBtn, function () {
-                var nextPct = activeStats.fullyWatched ? 0 : 100;
-                if (!remoteHistory) remoteHistory = { progress: {} };
-                if (!remoteHistory.progress) remoteHistory.progress = {};
-                var nowTs = Date.now() / 1000;
-                var pid = getActiveProfileId();
-                var cleanSeason = cleanSeasonLabel(activeSeason.name);
-
-                episodes.forEach(function (ep, idx) {
-                    var epItemKey = buildItemKey('tv', activeSeason.name, ep.name, idx);
-                    var watchKey = getEpisodeWatchKey(movie, activeSeason.name, ep.name);
-                    var epHash = buildTimelineHash(movie, epItemKey);
-                    markWatched(watchKey, nextPct);
-                    if (Lampa.Timeline && typeof Lampa.Timeline.update === 'function') {
-                        try {
-                            Lampa.Timeline.update({ hash: epHash, time: 0, duration: 0, percent: nextPct });
-                        } catch (err) {}
-                    }
-                    remoteHistory.progress[epItemKey] = {
-                        time: 0,
-                        duration: 0,
-                        percent: nextPct,
-                        updated_at: nowTs
-                    };
-                    sendProgressToServer(pid, {
-                        media_id: mediaId,
-                        media_type: 'tv',
-                        item_key: epItemKey,
-                        time: 0,
-                        duration: 0,
-                        percent: nextPct,
-                        title: movieTitle,
-                        original_title: originalTitle,
-                        year: movieYear,
-                        poster_path: movie.poster_path || '',
-                        backdrop_path: movie.backdrop_path || '',
-                        last_voice: activeVoice.name,
-                        last_season: cleanSeason,
-                        last_episode: ep.name,
-                        movie_card: compactCard
-                    });
-                });
-
-                Lampa.Noty.show(
-                    activeStats.fullyWatched
-                        ? 'Знято позначку перегляду: ' + cleanSeason
-                        : 'Позначено переглянутим: ' + cleanSeason
-                );
-                lastFocusKey = 'mark-season';
-                lastFocused = null;
-                renderContent();
-            }, 'mark-season');
-            seasonActions.append(markSeasonBtn);
-            bodyEl.append(seasonActions);
 
             bodyEl.append(
                 $('<div class="ua-local-section-title"></div>').text('Серії (' + episodes.length + ')')
@@ -2017,42 +1954,59 @@
             var render = e.object.activity.render();
             if (render.find('.view--ua-local').length) return;
 
-            var btn = $(
-                '<div class="full-start__button selector view--ua-local">' +
-                    '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-                        '<path d="M8 5v14l11-7z"/>' +
-                    '</svg>' +
-                    '<span></span>' +
-                '</div>'
-            );
-            btn.find('span').text(PLUGIN_TITLE);
+            function createCardButton(extraClass) {
+                var cls = 'full-start__button selector view--ua-local' + (extraClass ? ' ' + extraClass : '');
+                var btn = $(
+                    '<div class="' + cls + '">' +
+                        '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+                            '<path d="M8 5v14l11-7z"/>' +
+                        '</svg>' +
+                        '<span></span>' +
+                    '</div>'
+                );
+                btn.find('span').text(PLUGIN_TITLE);
 
-            btn.on('hover:enter click', function () {
-                Lampa.Activity.push({
-                    url: '',
-                    title: PLUGIN_TITLE,
-                    component: 'ua_local',
-                    movie: e.data.movie,
-                    page: 1
+                btn.on('hover:enter click', function () {
+                    Lampa.Activity.push({
+                        url: '',
+                        title: PLUGIN_TITLE,
+                        component: 'ua_local',
+                        movie: e.data.movie,
+                        page: 1
+                    });
                 });
-            });
+                return btn;
+            }
 
             var newButtons = render.find('.full-start-new__buttons').first();
             if (newButtons.length) {
+                var hiddenContainer = render.find('.buttons--container').first();
+                if (hiddenContainer.length) {
+                    var hiddenTorrent = hiddenContainer.find('.view--torrent').first();
+                    var menuBtn = createCardButton('');
+                    if (hiddenTorrent.length) {
+                        hiddenTorrent.after(menuBtn);
+                    } else {
+                        hiddenContainer.append(menuBtn);
+                    }
+                }
+
+                var directBtn = createCardButton('view--ua-local-direct');
                 var playBtn = newButtons.find('.button--play').first();
                 if (playBtn.length) {
-                    playBtn.after(btn);
+                    playBtn.after(directBtn);
                 } else {
-                    newButtons.prepend(btn);
+                    newButtons.prepend(directBtn);
                 }
             } else {
+                var legacyBtn = createCardButton('');
                 var torrentBtn = render.find('.view--torrent');
                 if (torrentBtn.length) {
-                    torrentBtn.after(btn);
+                    torrentBtn.after(legacyBtn);
                 } else {
                     var buttonsContainer = render.find('.full-start__buttons').first();
                     if (buttonsContainer.length) {
-                        buttonsContainer.prepend(btn);
+                        buttonsContainer.prepend(legacyBtn);
                     }
                 }
             }
