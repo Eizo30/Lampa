@@ -34,6 +34,7 @@ from app.parsers.cdn import (
     decode_playerjs_hash2,
     decode_tortuga,
     normalize_ashdi_url,
+    parse_playerjs_file_entries,
     parse_playerjs_movie_voices,
     parse_playerjs_subtitles,
     parse_playerjs_tv_voices,
@@ -854,6 +855,9 @@ def test_profiles_history_endpoints_and_plugin_injection(tmp_path, monkeypatch) 
     assert "ua-local-side-overview" in plugin_resp.text
     assert "ua-local-side-divider" in plugin_resp.text
     assert "'Озвучки ('" not in plugin_resp.text
+    assert "canRefreshNow" in plugin_resp.text
+    assert "sanitizePlayableUrl" in plugin_resp.text
+    assert "playablePlaylist" in plugin_resp.text
     assert "openVoiceDrawer" in plugin_resp.text
     assert "getSourceGroups" in plugin_resp.text
     assert "ua-local-voice-btn" in plugin_resp.text
@@ -1016,3 +1020,33 @@ def test_torrents_and_jackett_endpoints(monkeypatch, tmp_path) -> None:
     j_data = j_resp.json()
     assert len(j_data["Results"]) == 1
     assert j_data["Results"][0]["Tracker"] == "toloka"
+
+
+def test_parse_tortuga_multivoice_and_subtitles() -> None:
+    single = "{ICTV}https://calypso.tortuga.tw/t/abc/def/index.m3u8(subtitle:)"
+    entries_single = parse_playerjs_file_entries(single, "Default")
+    assert entries_single == [("ICTV", "https://calypso.tortuga.tw/t/abc/def/index.m3u8", [])]
+
+    multi = (
+        "{HDrezka Studio}https://calypso.tortuga.tw/t/1/2/index.m3u8"
+        "(subtitle:[Українські]https://tortuga.tw/player/subtitle/85910_ua.vtt);"
+        "{BaibaKoTV}https://calypso.tortuga.tw/t/3/4/index.m3u8(subtitle:)"
+    )
+    tv_html = f"""
+    <script>
+    var player = new Playerjs({{
+        id: "player",
+        file: {json.dumps([{"title": "Сезон 1", "folder": [{"title": "Серія 1", "file": multi}]}], ensure_ascii=False)}
+    }});
+    </script>
+    """
+    tv_voices = parse_playerjs_tv_voices(tv_html, "Default")
+    assert [v.name for v in tv_voices] == ["HDrezka Studio", "BaibaKoTV"]
+    assert tv_voices[0].seasons[0].episodes[0].url == "https://calypso.tortuga.tw/t/1/2/index.m3u8"
+    assert len(tv_voices[0].seasons[0].episodes[0].subtitles) == 1
+    assert tv_voices[0].seasons[0].episodes[0].subtitles[0].url == "https://tortuga.tw/player/subtitle/85910_ua.vtt"
+    assert tv_voices[1].seasons[0].episodes[0].url == "https://calypso.tortuga.tw/t/3/4/index.m3u8"
+
+    multi_q = "[720p]https://cdn.example.com/720.m3u8,[1080p]https://cdn.example.com/1080.m3u8"
+    entries_q = parse_playerjs_file_entries(multi_q, "Default")
+    assert entries_q == [(None, "https://cdn.example.com/1080.m3u8", [])]

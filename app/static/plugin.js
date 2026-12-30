@@ -1043,8 +1043,24 @@
         });
     }
 
+    function sanitizePlayableUrl(rawUrl) {
+        var s = String(rawUrl || '').trim();
+        if (!s) return '';
+        if (s.indexOf('uafilms://') === 0) return '';
+        s = s.replace(/\(subtitle:[^)]*\)\s*$/i, '').trim();
+        var brace = s.match(/^\{[^}]+\}\s*(.+)$/);
+        if (brace) s = brace[1].trim();
+        var bracket = s.match(/^\[[^\]]+\]\s*(.+)$/);
+        if (bracket) s = bracket[1].trim();
+        if (s.indexOf('//') === 0) s = 'https:' + s;
+        if (!/^https?:\/\//i.test(s)) return '';
+        if (/[\s{}()<>"']/.test(s)) return '';
+        return s;
+    }
+
     function buildPlayUrl(streamUrl, subs) {
-        var urlStr = String(streamUrl || '');
+        var urlStr = sanitizePlayableUrl(streamUrl);
+        if (!urlStr) return '';
         var isHls = urlStr.indexOf('.m3u8') >= 0 || urlStr.indexOf('/master.m3u8') >= 0;
         if (!isHls || !subs || !subs.length) return urlStr;
 
@@ -1075,6 +1091,7 @@
         var lastFocusKey = '';
         var lastScrollRowY = -9999;
         var needsRenderOnStart = false;
+        var isActive = false;
         var currentData = null;
         var remoteHistory = null;
         var selectedVoiceIdx = 0;
@@ -1735,7 +1752,7 @@
                         movie_card: compactCard
                     });
                 }
-                renderContent();
+                refreshCurrentView();
             };
         }
 
@@ -1761,6 +1778,11 @@
         }
 
         function playMovieVoice(activeVoice) {
+            var cleanMovieUrl = sanitizePlayableUrl(activeVoice && activeVoice.url);
+            if (!cleanMovieUrl) {
+                Lampa.Noty.show('Некоректне посилання на відео');
+                return;
+            }
             var itemKey = buildItemKey('movie', 'movie', movieTitle, 0);
             var watchKey = getEpisodeWatchKey(movie, 'movie', activeVoice.name);
             var tlHash = buildTimelineHash(movie, itemKey);
@@ -1801,7 +1823,7 @@
                         movie_card: compactCard
                     });
                 }
-                renderContent();
+                refreshCurrentView();
             };
 
             startPlaybackTracking(itemKey, tlHash, activeVoice.name, '', '', details.percent, onMovieProgress);
@@ -1809,7 +1831,7 @@
             var trackedTl = createTrackedTimeline(tlHash, onMovieProgress);
             var playPayload = {
                 title: movieTitle,
-                url: buildPlayUrl(activeVoice.url, subs),
+                url: buildPlayUrl(cleanMovieUrl, subs),
                 timeline: trackedTl,
                 card: compactCard
             };
@@ -1859,10 +1881,15 @@
                             return;
                         }
                         if (epVoices.length === 1) {
+                            var singleCleanUrl = sanitizePlayableUrl(epVoices[0].url);
+                            if (!singleCleanUrl) {
+                                Lampa.Noty.show('Некоректне посилання на відео');
+                                return;
+                            }
                             var singleSubs = formatPlayerSubtitles(epVoices[0].subtitles);
                             var singlePlay = {
                                 title: playlist[epIdx].title,
-                                url: buildPlayUrl(epVoices[0].url, singleSubs),
+                                url: buildPlayUrl(singleCleanUrl, singleSubs),
                                 timeline: createTrackedTimeline(epHash, onEpProgress),
                                 card: compactCard
                             };
@@ -1880,15 +1907,16 @@
                             }),
                             onSelect: function (chosen) {
                                 var chosenVoice = epVoices[chosen.index];
-                                if (!chosenVoice || !chosenVoice.url) {
-                                    Lampa.Noty.show('Порожнє посилання на відео');
+                                var chosenCleanUrl = sanitizePlayableUrl(chosenVoice && chosenVoice.url);
+                                if (!chosenCleanUrl) {
+                                    Lampa.Noty.show('Порожнє або некоректне посилання на відео');
                                     Lampa.Controller.toggle('content');
                                     return;
                                 }
                                 var chosenSubs = formatPlayerSubtitles(chosenVoice.subtitles);
                                 var chosenPlay = {
                                     title: playlist[epIdx].title,
-                                    url: buildPlayUrl(chosenVoice.url, chosenSubs),
+                                    url: buildPlayUrl(chosenCleanUrl, chosenSubs),
                                     timeline: createTrackedTimeline(epHash, onEpProgress),
                                     card: compactCard
                                 };
@@ -1907,8 +1935,18 @@
                 return;
             }
 
-            Lampa.Player.play(playlist[epIdx]);
-            Lampa.Player.playlist(playlist);
+            var currentPlayItem = playlist[epIdx];
+            if (!currentPlayItem || !sanitizePlayableUrl(currentPlayItem.url)) {
+                Lampa.Noty.show('Некоректне посилання на серію');
+                return;
+            }
+            var playablePlaylist = playlist.filter(function (pItem) {
+                return Boolean(pItem && sanitizePlayableUrl(pItem.url));
+            });
+            Lampa.Player.play(currentPlayItem);
+            if (playablePlaylist.length > 1) {
+                Lampa.Player.playlist(playablePlaylist);
+            }
         }
 
         function findResumeTarget(activeVoice) {
@@ -2555,8 +2593,27 @@
             );
         }
 
+        function canRefreshNow() {
+            if (!isActive || !currentData) return false;
+            try {
+                if (Lampa.Activity && typeof Lampa.Activity.active === 'function') {
+                    var act = Lampa.Activity.active();
+                    if (act && act.component !== 'ua_local') return false;
+                }
+                if (Lampa.Controller && typeof Lampa.Controller.enabled === 'function') {
+                    var ctrl = Lampa.Controller.enabled();
+                    if (ctrl && ctrl.name && ctrl.name !== 'content') return false;
+                }
+            } catch (err) {}
+            return true;
+        }
+
         function refreshCurrentView() {
-            if (currentData) renderContent();
+            if (!canRefreshNow()) {
+                needsRenderOnStart = true;
+                return;
+            }
+            renderContent();
         }
 
         this.create = function () {
@@ -2577,6 +2634,7 @@
         };
 
         this.start = function () {
+            isActive = true;
             activeComponentRefresh = refreshCurrentView;
             var hadPlayback = Boolean(activePlayback);
             if (activePlayback) {
@@ -2631,14 +2689,25 @@
             Lampa.Controller.toggle('content');
         };
 
-        this.pause = function () {};
-        this.stop = function () {};
+        this.pause = function () {
+            isActive = false;
+            if (activeComponentRefresh === refreshCurrentView) {
+                activeComponentRefresh = null;
+            }
+        };
+        this.stop = function () {
+            isActive = false;
+            if (activeComponentRefresh === refreshCurrentView) {
+                activeComponentRefresh = null;
+            }
+        };
 
         this.render = function () {
             return rootEl;
         };
 
         this.destroy = function () {
+            isActive = false;
             if (activeComponentRefresh === refreshCurrentView) {
                 activeComponentRefresh = null;
             }

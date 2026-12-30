@@ -13,6 +13,12 @@ STREAM_URL_RE = re.compile(r"https?://[^\s'\"\\<>]+\.(?:m3u8|mp4)(?:\?[^\s'\"\\<
 PLAYERJS_FILE_START_RE = re.compile(r"file\s*:\s*(['\"]\[|\[|['\"][^'\"]+['\"])", re.IGNORECASE)
 PLAYERJS_SUBTITLE_RE = re.compile(r"subtitle\s*:\s*['\"]([^'\"]+)['\"]", re.IGNORECASE)
 SUBTITLE_TAG_RE = re.compile(r"^\[([^\]]+)\]\s*(https?://.+)$", re.IGNORECASE)
+INLINE_SUBTITLE_RE = re.compile(r"\(subtitle:([^)]*)\)\s*$", re.IGNORECASE)
+BRACE_VOICE_PREFIX_RE = re.compile(r"^\{([^}]+)\}\s*(.+)$")
+MULTI_VOICE_SPLIT_RE = re.compile(r";(?=\s*(?:\{[^}]+\}|\[[^\]]+\]|https?://))")
+MULTI_QUALITY_SPLIT_RE = re.compile(r",(?=\s*(?:\[[^\]]+\]|https?://))")
+QUALITY_TAG_PREFIX_RE = re.compile(r"^\[([^\]]+)\]\s*(.+)$")
+INVALID_URL_CHARS_RE = re.compile(r"[\s{}()<>\"']")
 SEASON_TITLE_RE = re.compile(r"(?:сезон|season|\bs\d+\b)", re.IGNORECASE)
 
 # Tortuga regexes (ported from uafilms/core/src/providers/cdn/tortuga/config.ts)
@@ -207,17 +213,58 @@ def extract_playerjs_payload(html_text: str) -> Optional[Any]:
         return None
 
 
-def parse_playerjs_subtitles(
-    html_text: str,
+def _is_clean_http_url(url: str) -> bool:
+    if not url or not url.startswith(("http://", "https://")):
+        return False
+    return INVALID_URL_CHARS_RE.search(url) is None
+
+
+def _pick_best_quality_url(url_part: str) -> str:
+    """Resolve optional `[720p]https://...,[1080p]https://...` into a single clean HTTP(S) URL."""
+    part = (url_part or "").strip()
+    if not part:
+        return ""
+
+    candidates: list[tuple[int, str]] = []
+    for raw_opt in MULTI_QUALITY_SPLIT_RE.split(part):
+        opt = raw_opt.strip()
+        if not opt:
+            continue
+        q_score = 0
+        q_match = QUALITY_TAG_PREFIX_RE.match(opt)
+        if q_match:
+            label = q_match.group(1).lower()
+            opt = q_match.group(2).strip()
+            if "2160" in label or "4k" in label:
+                q_score = 5
+            elif "1440" in label or "qhd" in label:
+                q_score = 4
+            elif "1080" in label or "fhd" in label:
+                q_score = 3
+            elif "720" in label or "hd" in label:
+                q_score = 2
+            elif "480" in label or "360" in label:
+                q_score = 1
+        if opt.startswith("//"):
+            opt = "https:" + opt
+        if _is_clean_http_url(opt):
+            candidates.append((q_score, opt))
+
+    if not candidates:
+        return ""
+    best_score = max(score for score, _ in candidates)
+    for score, url in reversed(candidates):
+        if score == best_score:
+            return url
+    return candidates[-1][1]
+
+
+def parse_subtitle_string(
+    raw_value: str,
     url_normalizer: Callable[[str], str] = lambda u: u.strip(),
 ) -> list[Subtitle]:
-    """Parse Playerjs `subtitle: "[Укр]https://...vtt,[Eng]https://...vtt"` string."""
-    match = PLAYERJS_SUBTITLE_RE.search(html_text)
-    if not match:
-        return []
-
-    raw_value = match.group(1).strip()
-    if not raw_value:
+    """Parse Playerjs/Tortuga subtitle string `[Укр]https://...vtt,[Eng]https://...vtt`."""
+    if not raw_value or not raw_value.strip():
         return []
 
     subtitles: list[Subtitle] = []
@@ -238,11 +285,63 @@ def parse_playerjs_subtitles(
         else:
             continue
 
-        if url and url not in seen_urls and url.startswith(("http://", "https://")):
+        if url.startswith("//"):
+            url = "https:" + url
+        if url and url not in seen_urls and _is_clean_http_url(url):
             seen_urls.add(url)
             subtitles.append(Subtitle(label=label, url=url))
 
     return subtitles
+
+
+def parse_playerjs_file_entries(
+    raw_file: str,
+    default_voice: str,
+    url_normalizer: Callable[[str], str] = lambda u: u.strip(),
+) -> list[tuple[Optional[str], str, list[Subtitle]]]:
+    """Parse Tortuga/Playerjs `file` strings including `{Voice}https://...(subtitle:...)` and `;`-lists."""
+    text = (url_normalizer(raw_file) or "").strip()
+    if not text:
+        return []
+
+    entries: list[tuple[Optional[str], str, list[Subtitle]]] = []
+    seen_urls: set[str] = set()
+
+    for raw_seg in MULTI_VOICE_SPLIT_RE.split(text):
+        seg = raw_seg.strip()
+        if not seg:
+            continue
+
+        subs: list[Subtitle] = []
+        sub_match = INLINE_SUBTITLE_RE.search(seg)
+        if sub_match:
+            subs = parse_subtitle_string(sub_match.group(1))
+            seg = seg[: sub_match.start()].strip()
+
+        explicit_voice: Optional[str] = None
+        voice_match = BRACE_VOICE_PREFIX_RE.match(seg)
+        if voice_match:
+            explicit_voice = voice_match.group(1).strip() or default_voice
+            seg = voice_match.group(2).strip()
+
+        clean_url = _pick_best_quality_url(seg)
+        if not clean_url or clean_url in seen_urls:
+            continue
+        seen_urls.add(clean_url)
+        entries.append((explicit_voice, clean_url, subs))
+
+    return entries
+
+
+def parse_playerjs_subtitles(
+    html_text: str,
+    url_normalizer: Callable[[str], str] = lambda u: u.strip(),
+) -> list[Subtitle]:
+    """Parse Playerjs `subtitle: "[Укр]https://...vtt,[Eng]https://...vtt"` string."""
+    match = PLAYERJS_SUBTITLE_RE.search(html_text)
+    if not match:
+        return []
+    return parse_subtitle_string(match.group(1), url_normalizer=url_normalizer)
 
 
 def parse_playerjs_movie_voices(
@@ -253,19 +352,22 @@ def parse_playerjs_movie_voices(
     """Parse movie voices from Playerjs HTML."""
     payload = extract_playerjs_payload(html_text)
     if isinstance(payload, str):
-        url = url_normalizer(payload)
-        if STREAM_URL_RE.match(url):
-            return [MovieVoice(name=default_voice, url=url)]
-        return []
+        voices: list[MovieVoice] = []
+        for explicit_voice, url, subs in parse_playerjs_file_entries(
+            payload, default_voice, url_normalizer=url_normalizer
+        ):
+            voices.append(MovieVoice(name=explicit_voice or default_voice, url=url, subtitles=subs))
+        return voices
 
     if isinstance(payload, list):
-        voices: list[MovieVoice] = []
+        voices = []
         for entry in payload:
             if isinstance(entry, dict) and entry.get("file"):
-                url = url_normalizer(str(entry["file"]))
-                if STREAM_URL_RE.match(url):
-                    name = str(entry.get("title") or default_voice).strip()
-                    voices.append(MovieVoice(name=name, url=url))
+                base_name = str(entry.get("title") or default_voice).strip()
+                for explicit_voice, url, subs in parse_playerjs_file_entries(
+                    str(entry["file"]), base_name, url_normalizer=url_normalizer
+                ):
+                    voices.append(MovieVoice(name=explicit_voice or base_name, url=url, subtitles=subs))
         return voices
 
     return []
@@ -279,21 +381,40 @@ def parse_playerjs_tv_voices(
     """Parse 1-, 2-, or 3-level Playerjs TV playlists into TvVoice objects."""
     payload = extract_playerjs_payload(html_text)
     if isinstance(payload, str):
-        url = url_normalizer(payload)
-        if STREAM_URL_RE.match(url):
-            return [
+        voices_single: list[TvVoice] = []
+        for explicit_voice, url, subs in parse_playerjs_file_entries(
+            payload, default_voice, url_normalizer=url_normalizer
+        ):
+            voices_single.append(
                 TvVoice(
-                    name=default_voice,
-                    seasons=[Season(name="Сезон 1", episodes=[Episode(name="Серія 1", url=url)])],
+                    name=explicit_voice or default_voice,
+                    seasons=[
+                        Season(
+                            name="Сезон 1",
+                            episodes=[Episode(name="Серія 1", url=url, subtitles=subs)],
+                        )
+                    ],
                 )
-            ]
-        return []
+            )
+        return voices_single
 
     if not isinstance(payload, list):
         return []
 
     voices_map: dict[str, dict[str, list[Episode]]] = {}
-    loose_episodes: list[Episode] = []
+
+    def _add_file_episodes(
+        base_voice: str,
+        season_name: str,
+        ep_name: str,
+        raw_file: str,
+    ) -> None:
+        parsed = parse_playerjs_file_entries(raw_file, base_voice, url_normalizer=url_normalizer)
+        for explicit_voice, ep_url, ep_subs in parsed:
+            target_voice = explicit_voice or base_voice
+            voices_map.setdefault(target_voice, {}).setdefault(season_name, []).append(
+                Episode(name=ep_name, url=ep_url, subtitles=ep_subs)
+            )
 
     for top_idx, top in enumerate(payload):
         if not isinstance(top, dict):
@@ -325,29 +446,14 @@ def parse_playerjs_tv_voices(
 
                     for ep_idx, ep in enumerate(sub_folder):
                         if isinstance(ep, dict) and ep.get("file"):
-                            ep_url = url_normalizer(str(ep["file"]))
-                            if not ep_url:
-                                continue
                             ep_name = str(ep.get("title") or f"Серія {ep_idx + 1}").strip()
-                            voices_map.setdefault(voice_name, {}).setdefault(season_name, []).append(
-                                Episode(name=ep_name, url=ep_url)
-                            )
+                            _add_file_episodes(voice_name, season_name, ep_name, str(ep["file"]))
                 # 2-level: Season -> Episodes
                 elif isinstance(sub_file, str) and sub_file.strip():
-                    ep_url = url_normalizer(sub_file)
-                    if not ep_url:
-                        continue
                     ep_name = str(sub.get("title") or f"Серія {sub_idx + 1}").strip()
-                    voices_map.setdefault(default_voice, {}).setdefault(top_title, []).append(
-                        Episode(name=ep_name, url=ep_url)
-                    )
+                    _add_file_episodes(default_voice, top_title, ep_name, sub_file)
         elif isinstance(top.get("file"), str) and str(top["file"]).strip():
-            ep_url = url_normalizer(str(top["file"]))
-            if ep_url:
-                loose_episodes.append(Episode(name=top_title, url=ep_url))
-
-    if loose_episodes and not voices_map:
-        voices_map[default_voice] = {"Сезон 1": loose_episodes}
+            _add_file_episodes(default_voice, "Сезон 1", top_title, str(top["file"]))
 
     return [
         TvVoice(
@@ -385,14 +491,21 @@ def parse_tortuga_html(
                     return [], parse_playerjs_tv_voices(fake_html, default_voice)
             except json.JSONDecodeError:
                 return [], []
-        elif STREAM_URL_RE.match(resolved):
+        elif payload:
+            parsed_entries = parse_playerjs_file_entries(resolved, default_voice)
+            if not parsed_entries:
+                return [], []
             if media_type == "movie":
-                return [MovieVoice(name=default_voice, url=resolved)], []
+                return [
+                    MovieVoice(name=ev or default_voice, url=u, subtitles=s)
+                    for ev, u, s in parsed_entries
+                ], []
             return [], [
                 TvVoice(
-                    name=default_voice,
-                    seasons=[Season(name="Сезон 1", episodes=[Episode(name="Серія 1", url=resolved)])],
+                    name=ev or default_voice,
+                    seasons=[Season(name="Сезон 1", episodes=[Episode(name="Серія 1", url=u, subtitles=s)])],
                 )
+                for ev, u, s in parsed_entries
             ]
 
     if media_type == "movie":
