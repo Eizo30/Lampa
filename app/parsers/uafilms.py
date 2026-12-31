@@ -3,7 +3,7 @@ import json
 import logging
 import time
 from typing import Any, Literal, Optional
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -19,6 +19,7 @@ from app.models import (
     TvVoice,
 )
 from app.parsers.base import BaseParser
+from app.parsers.cdn import normalize_ashdi_url
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,28 @@ class UafilmsParser(BaseParser):
         return url
 
     @staticmethod
+    def _normalize_stream_url(url: str) -> str:
+        """Unwrap direct Ashdi URLs and strip `cors=1` (avoids cors.bwa.workers.dev 429)."""
+        clean = (url or "").strip()
+        if not clean:
+            return ""
+
+        parts = urlsplit(clean)
+        netloc_lower = parts.netloc.lower()
+        if "films.aartzz.pp.ua" in netloc_lower or ("/master.m3u8" in parts.path and "cors=" in parts.query.lower()):
+            qs = parse_qs(parts.query, keep_blank_values=True)
+            wrapped_list = qs.get("url")
+            if wrapped_list:
+                wrapped = wrapped_list[0].strip()
+                if wrapped.startswith(("http://", "https://")) and "ashdi.vip" in wrapped.lower():
+                    return normalize_ashdi_url(wrapped)
+            if "cors" in qs:
+                qs.pop("cors", None)
+                return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(qs, doseq=True), parts.fragment))
+
+        return clean
+
+    @staticmethod
     def _parse_subtitle_dicts(raw_subs: Any) -> list[tuple[Optional[str], Subtitle]]:
         """Parse raw UAFilms subtitle dicts into (provider_key, Subtitle) tuples."""
         if not isinstance(raw_subs, list):
@@ -156,7 +179,7 @@ class UafilmsParser(BaseParser):
                 continue
             if src.get("streamable") is False:
                 continue
-            url = str(src.get("url") or "").strip()
+            url = UafilmsParser._normalize_stream_url(str(src.get("url") or ""))
             if not url or url in seen_urls:
                 continue
             seen_urls.add(url)

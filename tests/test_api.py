@@ -1050,3 +1050,24 @@ def test_parse_tortuga_multivoice_and_subtitles() -> None:
     multi_q = "[720p]https://cdn.example.com/720.m3u8,[1080p]https://cdn.example.com/1080.m3u8"
     entries_q = parse_playerjs_file_entries(multi_q, "Default")
     assert entries_q == [(None, "https://cdn.example.com/1080.m3u8", [])]
+
+
+def test_uafilms_normalize_ashdi_stream_url() -> None:
+    wrapped_ashdi = (
+        "https://films.aartzz.pp.ua/master.m3u8"
+        "?url=https%3A%2F%2Fashdi.vip%2Fvideo30%2F2%2Fnew%2Fstrike.s01e01_141542%2Fhls%2FDK2Xi3aNjudfkhH2BA%3D%3D%2Findex.m3u8"
+        "&cors=1&sig=abc"
+    )
+    assert (
+        UafilmsParser._normalize_stream_url(wrapped_ashdi)
+        == "https://ashdi.vip/video30/2/new/strike.s01e01_141542/hls/DK2Xi3aNjudfkhH2BA==/index.m3u8"
+    )
+
+    cdn_ashdi = "https://films.aartzz.pp.ua/master.m3u8?cdn=ashdi&type=vod&id=232462&cors=1"
+    assert (
+        UafilmsParser._normalize_stream_url(cdn_ashdi)
+        == "https://films.aartzz.pp.ua/master.m3u8?cdn=ashdi&type=vod&id=232462"
+    )
+
+    zet_url = "https://films.aartzz.pp.ua/master.m3u8?url=https%3A%2F%2Fzetvideo.net%2Fvid%2F1%2Findex.m3u8&sig=abc"
+    assert UafilmsParser._normalize_stream_url(zet_url) == zet_url

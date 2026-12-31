@@ -1055,6 +1055,11 @@
         if (s.indexOf('//') === 0) s = 'https:' + s;
         if (!/^https?:\/\//i.test(s)) return '';
         if (/[\s{}()<>"']/.test(s)) return '';
+        if (s.indexOf('films.aartzz.pp.ua') >= 0 && /[?&]cors=1(?:&|$)/i.test(s)) {
+            s = s.replace(/([?&])cors=1(&|$)/i, function (_, sep, tail) {
+                return tail ? sep : '';
+            }).replace(/[?&]$/, '');
+        }
         return s;
     }
 

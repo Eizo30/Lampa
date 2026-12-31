@@ -59,7 +59,7 @@ _search_response_adapter: TypeAdapter[SearchResponse] = TypeAdapter(SearchRespon
 _seasons_list_adapter: TypeAdapter[list[Season]] = TypeAdapter(list[Season])
 
 search_cache: PersistentTTLCache[SearchResponse] = PersistentTTLCache(
-    namespace="search_v4",
+    namespace="search_v5",
     serializer=lambda value: _search_response_adapter.dump_json(value).decode("utf-8"),
     deserializer=lambda raw: _search_response_adapter.validate_json(raw),
     ttl_seconds=settings.cache_ttl_seconds,
@@ -67,7 +67,7 @@ search_cache: PersistentTTLCache[SearchResponse] = PersistentTTLCache(
     db_path=settings.cache_db_path,
 )
 episode_cache: PersistentTTLCache[MovieResponse] = PersistentTTLCache(
-    namespace="episode",
+    namespace="episode_v2",
     serializer=lambda value: value.model_dump_json(),
     deserializer=lambda raw: MovieResponse.model_validate_json(raw),
     ttl_seconds=settings.cache_ttl_seconds,
